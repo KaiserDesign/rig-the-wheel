@@ -13,6 +13,7 @@
     "test:rooms": "node tests/rooms.test.js",
     "test:friends": "node tests/friends.test.js",
     "test:page": "node tests/page.test.js",
+    "test:start": "node tests/start.test.js",
     "test:groups": "node tests/groups.test.js",
     "test:pages": "node tests/pages.test.js",
     "test:feedback": "node tests/feedback.test.js",

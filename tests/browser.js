@@ -50,6 +50,8 @@ export class Tab {
   }
   async press(text) { assert.ok(await this.run(`const b = button(${JSON.stringify(text)}); if (!b || b.disabled) return false; b.click(); return true;`), `no working button "${text}" on ${this.base}`); await wait(500); }
   has(text) { return this.run(`return !!button(${JSON.stringify(text)});`); }
+  // A real mouse: down at one place, up at another (or the same).
+  async mouse(x, y, x2 = x, y2 = y) { const at = (type, x, y) => tell("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }, this.id); await at("mousePressed", x, y); if (x !== x2 || y !== y2) await at("mouseMoved", x2, y2); await at("mouseReleased", x2, y2); await wait(250); }
   says(text) { return this.run(`return document.body.innerText.includes(${JSON.stringify(text)});`); }
   async add(text, link) { await this.run(`const f = document.querySelector("form.compose"), l = f.querySelector("[name=link]"); f.querySelector("[name=text]").value = ${JSON.stringify(text)}; l.value = ${JSON.stringify(link || "")}; f.requestSubmit(); return 1;`); await wait(400); }
   front() { return tell("Page.bringToFront", {}, this.id).then(() => wait(150)); }      // a tab behind another one does not animate

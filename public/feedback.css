@@ -1,0 +1,16 @@
+/* The feedback module: layout only. Type, buttons and boxes come from the site.
+   Set these on .fb to match it: --fb-accent, --fb-on-accent (written on it), --fb-line, --fb-muted. */
+.fb, .fb-form, .fb-desk, .fb-tools { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; }
+.fb [hidden] { display: none; }
+.fb p { margin: 0; } .fb-small { font-size: 14px; font-weight: 400; color: var(--fb-muted, inherit); }
+.fb-said:empty { display: none; } .fb-words { overflow-wrap: anywhere; }
+.fb-tags { display: flex; flex-wrap: wrap; gap: 0 22px; border: 0; margin: 0; padding: 0; min-width: 0; } .fb-tags legend { width: 100%; padding: 0; font-weight: 600; }
+.fb .fb-check { display: flex; align-items: center; gap: 10px; min-height: 40px; font-weight: 600; cursor: pointer; width: fit-content; } .fb .fb-check input { margin: 0; }
+.fb input.fb-switch { appearance: none; width: 44px; height: 26px; border-radius: 13px; border: 1.5px solid currentColor; background: none; padding: 0; flex: none; cursor: pointer; position: relative; }
+.fb input.fb-switch::before { content: ""; position: absolute; inset: 4px auto 4px 4px; width: 15px; border-radius: 50%; background: currentColor; transition: transform .15s; }
+.fb input.fb-switch:checked { background: var(--fb-accent, #1a6b4a); color: var(--fb-on-accent, #fff); border-color: var(--fb-accent, #1a6b4a); } .fb input.fb-switch:checked::before { transform: translateX(18px); }
+.fb .fb-posts { list-style: none; margin: 0; padding: 0; } .fb .fb-posts > li { margin: 0; padding: 16px 0; border-top: 1px solid var(--fb-line, #8886); display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.fb-row, .fb-votes { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; } .fb-row { justify-content: space-between; }
+.fb-answer { border-left: 3px solid var(--fb-accent, #1a6b4a); padding-left: 12px; }
+.fb .fb-vote[aria-pressed=true], .fb .fb-vote[aria-pressed=true]:hover:not(:disabled) { background: var(--fb-accent, #1a6b4a); color: var(--fb-on-accent, #fff); }
+.fb-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 10px; }

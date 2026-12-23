@@ -85,13 +85,26 @@ let dialogDraw = null;    // set while a dialog should follow the room's changes
 function openDialog(title, ...body) {
   dialogDraw = null;
   const d = $("dialog");
+  typed = false; stays = false;
   d.replaceChildren(h("div", { class: "stack" },
-    h("div", { class: "row tight" }, h("h2", { class: "grow", id: "dialog-title" }, title), btn(T("Close"), closeDialog)),
+    h("div", { class: "row tight" }, h("h2", { class: "grow", id: "dialog-title" }, title), btn(T("Close"), closeDialog, { class: "shut" })),
     ...body));
   d.setAttribute("aria-labelledby", "dialog-title");
   if (!d.open) d.showModal();
 }
 function closeDialog() { $("dialog").close(); }
+// Clicking beside a dialog closes it too. The press has to start there as well, or selecting text and letting go outside would close it.
+// Two exceptions: a longer text somebody is writing takes a second click, and the recovery code, shown only once, waits for a button.
+let typed = false, stays = false, pressed = false;
+const beside = (e) => { const d = $("dialog"), b = d.getBoundingClientRect(); return e.target === d && (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom); };
+$("dialog").addEventListener("input", (e) => { if (e.target.matches("textarea")) typed = !!e.target.value.trim(); });
+$("dialog").addEventListener("pointerdown", (e) => { pressed = beside(e); });
+$("dialog").addEventListener("click", (e) => {
+  if (!pressed || !beside(e)) return;
+  if (!typed && !stays) return closeDialog();
+  if (typed) { typed = false; $("dialog").querySelector(".shut").textContent = T("Close without saving"); }
+  $("dialog").scrollTop = 0; $("dialog").classList.remove("wait"); requestAnimationFrame(() => $("dialog").classList.add("wait"));
+});
 $("dialog").addEventListener("close", () => {
   if ($("dialog").open) return;     // the event can arrive late, after the next dialog has already opened
   dialogDraw = null; $("dialog").replaceChildren(); });
@@ -149,6 +162,7 @@ function showRecovery(code, then) {
     h("div", { class: "code", translate: "no" }, code),
     btn(T("Copy the code"), () => copy(code, T("Recovery code copied."))),
     btn(T("I've saved it"), async () => { closeDialog(); await then?.(); }, { class: "main" }));
+  stays = true;
 }
 
 // A name, as close as a username can get to it.
@@ -225,6 +239,7 @@ function saveListDialog(items, name = "", id) {
       const { lost } = await call("list", { id, name: f.title.value, items: fromLines(f.items.value, items) });
       lists = (await call("lists")).lists; closeDialog(); toast(lost ? T`List saved, without ${plural(lost, "picture")}.` : T("List saved.")); if (!room) draw();
     },
+    !lists.length && h("p", { class: "small muted" }, T("Save a list once and spin it again any time, leaving out whatever you don't feel like.")),
     items.some(i => i.about || i.link || i.img) && h("p", { class: "small muted" }, T("Descriptions, links and pictures stay with an item as long as you don't rename it here.")),
     me.kind === "device" && (pics
       ? h("div", { class: "warn" }, plural(pics, "picture won't be saved: only an account can keep pictures.", "pictures won't be saved: only an account can keep pictures."), " ", btn(T("Create an account"), () => accountDialog("signup", open), { class: "link" }))
@@ -315,6 +330,7 @@ async function friendsDialog() {
   });
   function draw() {
     box.replaceChildren(...[
+      !folk.friends.length && h("p", { class: "muted" }, T("Add friends once, then invite them to any wheel without sending a link.")),
       ...waitingLines(again),
       h("div", { class: "stack" }, h("h3", {}, T("Send your friend link")), h("p", { class: "small muted" }, T("Whoever opens it can accept or decline. It works for anyone who has it.")),
         h("div", { class: "row" }, btn(T("Copy my friend link"), () => sendFriendLink(code), { class: "main" }), btn(T("Make a new link"), attempt(async () => { ({ code } = await call("friend", { do: "newlink" })); toast(T("Your old friend link no longer works.")); }), { class: "link" }))),
@@ -338,6 +354,7 @@ function groupDialog(g) {
   }), { class: "danger" });
   openDialog(g ? T("Edit group") : T("New group"), form([
     field(T("Group name"), { name: "title", maxlength: 40, required: true, value: g?.name || "", placeholder: T("Friday people") }),
+    !folk.groups.length && h("p", { class: "small muted" }, T("Put friends in a group and start a wheel with all of them at once.")),
     h("fieldset", {}, h("legend", {}, T("Who's in it")), boxes.map(b => h("label", { class: "check" }, b.box, h("span", {}, b.p.name, " ", h("span", { class: "small muted", translate: "no" }, b.p.login)))))], T("Save group"), async (f) => {
     await call("friend", { do: "group", id: g?.id, name: f.title.value, ids: boxes.filter(b => b.box.checked).map(b => b.p.id) });
     await loadFolk(); closeDialog(); if (!room) drawHome(); toast(T("Group saved."));
@@ -427,6 +444,19 @@ const startWheel = (title, list, who, rest = 0) => withName(attempt(async () => 
   await enterRoom(code, list);
 }));
 
+// For someone who just arrived: is this the right tool? The same cases as on the About page, in one line each.
+let fitOpen = false;         // the start page is drawn again when news comes in; what was open stays open
+function shouldI() {
+  const other = (why, url, name) => h("li", {}, why, " ", h("a", { href: url, rel: "noopener" }, name));
+  const box = h("details", { class: "fit", open: fitOpen, ontoggle: () => { fitOpen = box.open; } }, h("summary", {}, T("Should I use this?")), h("div", {},
+    h("section", {}, h("h2", {}, T("Use it when")), h("ul", {}, [T("Nobody can agree on dinner."), T("Movie night has ten suggestions."), T("Everyone is somewhere else."), T("It's just you and a long list.")].map(t => h("li", {}, t)))),
+    h("section", {}, h("h2", {}, T("Use something else when")), h("ul", {},
+      other(T("The most votes should win:"), "https://strawpoll.com/", "StrawPoll"), other(T("It's a real election:"), "https://electionbuddy.com/", "ElectionBuddy"),
+      other(T("You're giving away a prize:"), "https://www.random.org/draws/", "RANDOM.ORG"), other(T("You need a date, not a decision:"), "https://rallly.co/", "Rallly"))),
+    h("p", { class: "small" }, h("a", { href: "/about" }, T("More about it")))));
+  return box;
+}
+
 function drawHome() {
   document.title = T`${NAME}: everyone votes, the votes bend the odds`;
   // A link's code, with the private key behind it if it is someone's own way back in; or a bare code.
@@ -436,31 +466,41 @@ function drawHome() {
     h("div", { class: "cols" },
       h("div", { class: "stack wide" },
         h("h1", {}, T("The wheel is rigged. By all of you.")),
-        h("p", { class: "lead" }, T("Everyone adds options, then everyone votes. Upvotes make a slice bigger, downvotes shrink it, and one spin settles the argument.")),
+        h("div", { class: "stack" }, h("p", { class: "lead" }, T("Everyone adds options, then everyone votes. Upvotes make a slice bigger, downvotes shrink it, and one spin settles the argument.")), shouldI()),
         form([field(T("What can't you agree on?"), { name: "title", maxlength: 60, placeholder: T("Dinner tonight"), autocomplete: "off" })], T("Start a wheel"), async (f) => startWheel(f.title.value)),
-        form([field(T("Got a link or code?"), { name: "code", required: true, autocomplete: "off", autocapitalize: "none", placeholder: T("Paste it here") })], T("Join"), async (f) => {
+        form([field(T("Got a link or code?"), { name: "code", required: true, autocomplete: "off", autocapitalize: "none", placeholder: T("Paste it here") })], T("Join a wheel"), async (f) => {
           const code = joinCode(f.code.value);
           if (!code) throw new Error(T("That doesn't look like a wheel link or code."));
           history.pushState(null, "", "/r/" + code); await route();
-        })),
-      tryIt()),
-    h("div", { class: "cols" },
-      h("section", { class: "stack" }, h("div", { class: "row" }, h("h2", { class: "grow" }, T("Your lists")), lists.length > 0 && btn(T("Export"), exportDialog), btn(T("New list"), () => saveListDialog([]))),
-        lists.length ? h("ul", { class: "entries" }, lists.map(l => h("li", {},
-          h("span", { class: "text" }, h("b", {}, l.name), h("span", { class: "small muted" }, plural(l.items.length, "item"))),
-          btn(T("Spin"), () => startWheel(l.name, l), { "aria-label": T`Start a wheel with ${l.name}` }),
-          btn(T("Edit"), () => saveListDialog(l.items, l.name, l.id), { "aria-label": T`Edit ${l.name}` }),
-          deleteList(l)))) : h("p", { class: "muted" }, T("Save a list once and spin it again any time, leaving out whatever you don't feel like.")),
-        me.kind === "device" && h("div", { class: "warn" }, DEVICE_WARNING, " ", btn(T("Create an account"), () => accountDialog("signup"), { class: "link" }))),
-      recent.length > 0 && h("section", { class: "stack" }, h("div", { class: "row" }, h("h2", { class: "grow" }, T("Recent wheels")), me.kind === "account" && btn(T("Past wheels"), attempt(pastDialog))),
-        h("ul", { class: "entries" }, recent.map(r => h("li", {}, h("span", { class: "text" }, h("b", {}, r.title), h("span", { class: "small muted" }, [company(r.with), r.decided && T`${r.decided} won`].filter(Boolean).join(" · "))), btn(T("Open"), () => { history.pushState(null, "", "/r/" + r.room); route(); }, { "aria-label": T`Open ${r.title}` }))))),
-      me.kind !== "none" && h("section", { class: "stack" }, h("div", { class: "row" }, h("h2", { class: "grow" }, T("Friends")), btn(folk.friends.length ? T("Add or change") : T("Add friends"), attempt(friendsDialog))),
-        folk.friends.length ? h("ul", { class: "entries" }, folk.friends.map(p => h("li", {}, person(p)))) : h("p", { class: "muted" }, T("Add friends once, then invite them to any wheel without sending a link."))),
-      folk.friends.length > 0 && h("section", { class: "stack" }, h("div", { class: "row" }, h("h2", { class: "grow" }, T("Groups")), btn(T("New group"), () => groupDialog())),
-        folk.groups.length ? h("ul", { class: "entries" }, folk.groups.map(g => h("li", {}, groupLine(g),
-          g.ids.length > 0 && btn(T("Start a wheel"), () => startWheel(g.name, null, { group: g.id }), { "aria-label": T`Start a wheel with ${g.name}` }),
-          btn(T("Edit"), () => groupDialog(g), { "aria-label": T`Edit ${g.name}` })))) : h("p", { class: "muted" }, T("Put friends in a group and start a wheel with all of them at once."))))));
+        }),
+        recent.length > 0 && h("section", { class: "stack" }, h("div", { class: "row" }, h("h2", { class: "grow" }, T("Recent wheels")), me.kind === "account" && btn(T("Past wheels"), attempt(pastDialog))),
+          h("ul", { class: "entries" }, recent.map(r => h("li", {}, h("span", { class: "text" }, h("b", {}, r.title), h("span", { class: "small muted" }, [company(r.with), r.decided && T`${r.decided} won`].filter(Boolean).join(" · "))), btn(T("Open"), () => { history.pushState(null, "", "/r/" + r.room); route(); }, { "aria-label": T`Open ${r.title}` })))))),
+      yours())));
   drawWaiting();
+}
+
+// Beside the start and join forms: your lists, friends and groups, or an example wheel until you have any. What you don't have yet is one quiet line, never an empty section.
+function yours() {
+  const { friends, groups } = folk, some = lists.length + friends.length + groups.length > 0;
+  return h("div", { class: "stack wide" },
+    !some && tryIt(),
+    lists.length > 0 && h("section", { class: "stack" }, h("div", { class: "row" }, h("h2", { class: "grow" }, T("Your lists")), btn(T("Export"), exportDialog), btn(T("New list"), () => saveListDialog([]))),
+      h("ul", { class: "entries" }, lists.map(l => h("li", {},
+        h("span", { class: "text" }, h("b", {}, l.name), h("span", { class: "small muted" }, plural(l.items.length, "item"))),
+        btn(T("Spin"), () => startWheel(l.name, l), { "aria-label": T`Start a wheel with ${l.name}` }),
+        btn(T("Edit"), () => saveListDialog(l.items, l.name, l.id), { "aria-label": T`Edit ${l.name}` }),
+        deleteList(l)))),
+      me.kind === "device" && h("div", { class: "warn" }, DEVICE_WARNING, " ", btn(T("Create an account"), () => accountDialog("signup"), { class: "link" }))),
+    friends.length > 0 && h("section", { class: "stack" }, h("div", { class: "row" }, h("h2", { class: "grow" }, T("Friends")), btn(T("Add or change"), attempt(friendsDialog))),
+      h("ul", { class: "entries" }, friends.map(p => h("li", {}, person(p))))),
+    groups.length > 0 && h("section", { class: "stack" }, h("div", { class: "row" }, h("h2", { class: "grow" }, T("Groups")), btn(T("New group"), () => groupDialog())),
+      h("ul", { class: "entries" }, groups.map(g => h("li", {}, groupLine(g),
+        g.ids.length > 0 && btn(T("Start a wheel"), () => startWheel(g.name, null, { group: g.id }), { "aria-label": T`Start a wheel with ${g.name}` }),
+        btn(T("Edit"), () => groupDialog(g), { "aria-label": T`Edit ${g.name}` }))))),
+    h("div", { class: "row later" },
+      !lists.length && btn(T("New list"), () => saveListDialog([]), { class: "link" }),
+      !friends.length && btn(T("Add friends"), attempt(friendsDialog), { class: "link" }),
+      friends.length > 0 && !groups.length && btn(T("New group"), () => groupDialog(), { class: "link" })));
 }
 
 const company = (names) => { const [some, more] = [names.slice(0, 3), names.length - 3]; return !names.length ? T("On your own") : more > 0 ? T`with ${some.join(", ")} and ${more} more` : T`with ${listOf(some)}`; };
@@ -476,7 +516,7 @@ function tryIt() {
     const slices = demo.map(d => ({ e: d.id, f: d.w / all })), three = threeColours(slices);
     if (fresh) wheel.draw(slices, demo);
     const nudge = (d, up) => btn(up ? "▲" : "▼", () => { if (up) d.down ? d.down-- : d.up < 9 && d.up++; else d.up ? d.up-- : d.down < 9 && d.down++; redraw(); list.querySelector(`[data-key="${up ? "u" : "d"}${d.id}"]`).focus(); }, { class: "vote", disabled: busy, "data-key": (up ? "u" : "d") + d.id, "aria-label": `${up ? T("Upvote") : T("Downvote")} ${d.text}` });
-    list.replaceChildren(...demo.map((d, i) => h("li", {}, numBox(i, true, three.get(d.id)), h("span", { class: "text" }, h("b", {}, d.text)), h("span", { class: "odds px" }, `${Math.round(d.w / all * 100)}%`), nudge(d, true), nudge(d, false))));
+    list.replaceChildren(...demo.map((d, i) => h("li", {}, numBox(i, true, three.get(d.id)), h("span", { class: "text" }, h("b", {}, d.text)), h("span", { class: "odds px" }, `${Math.round(d.w / all * 100)}%`), h("span", { class: "pair" }, nudge(d, true), nudge(d, false)))));
   };
   redraw();
   const go = btn(T("Spin"), async () => {
@@ -488,9 +528,9 @@ function tryIt() {
     await wheel.spin((from + won.w * (0.15 + Math.random() * 0.7)) / weigh(), 4200);
     busy = false; go.disabled = false; redraw(false); wheel.land();
     said.textContent = T`${won.text}. It had ${Math.round(won.w / weigh() * 100)}%.`;
-  }, { class: "main big" });
+  });      // not the main colour: that belongs to starting and joining a real wheel
   wheel.press = () => go.click();
-  return h("section", { class: "stack try", "aria-label": T("Try it") }, wheel.el, said, go, list);
+  return h("section", { class: "stack try", "aria-label": T("Example") }, h("p", { class: "tag" }, T("Example")), wheel.el, said, go, list);
 }
 function deleteList(l) {
   const b = btn(T("Delete"), attempt(async () => {

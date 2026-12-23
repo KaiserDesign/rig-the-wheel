@@ -8,8 +8,9 @@
 // Passwords never reach the server. The page stretches them (PBKDF2, 600,000 rounds) and sends the result,
 // which is mixed with a per-person salt and a server secret before it is stored.
 import { Room, Shelf, clean, cleanLink } from "./room.js";
-import { HEX64, LOGIN, ROOM, fail, json, letters, limited, mac, now, rand, roomOf, same } from "./common.js";
-import { board, feedback, oops } from "./feedback.js";
+import { addressOf, HEX64, LOGIN, ROOM, fail, json, letters, limited, mac, now, rand, roomOf, same } from "./common.js";
+import { claim, feedback, forget as forgetFeedback } from "./feedback.js";
+import { isMaker, numbers, oops } from "./maker.js";
 import { friend, linkOwner, met, past, people } from "./friends.js";
 import { rules } from "./odds.js";
 export { Room, Shelf };
@@ -30,6 +31,7 @@ export default {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM sessions WHERE expires < ?").bind(t),
       env.DB.prepare("DELETE FROM hits WHERE ts < ?").bind(t - 3600),
+      env.DB.prepare("DELETE FROM feedback_hits WHERE ts < ?").bind(t - DAY),
       env.DB.prepare("DELETE FROM visits WHERE ts < ?").bind(t - 30 * DAY),
       env.DB.prepare("DELETE FROM invites WHERE ts < ?").bind(t - 30 * DAY),
       env.DB.prepare("DELETE FROM past WHERE ts < ?").bind(t - 365 * DAY),
@@ -54,7 +56,7 @@ async function whoIs(req, env, url) {
   return u ? { ...u, token: m[1] } : null;
 }
 const kindOf = (u) => (!u ? "none" : u.login ? "account" : u.remember ? "device" : "guest");
-// Someone who only voted on feedback has no name yet: to the page they are as good as new.
+// Someone who only wrote or voted on feedback has no name yet: to the page they are as good as new.
 const me = (u) => ({ kind: kindOf(u) === "guest" && !u.name ? "none" : kindOf(u), name: u?.name || "", login: u?.login || null });
 
 async function openSession(env, url, user, long) {
@@ -87,7 +89,7 @@ async function api(req, env, url) {
       const seen = await Promise.all(r.results.map(v => roomOf(env, v.room).glimpse(user.id).catch(() => null)));
       return json({ rooms: r.results.map((v, i) => ({ ...v, ...seen[i] })).filter((v, i) => seen[i]) });
     }
-    if (path === "feedback") return board(env, user);
+    if (path === "feedback") return say(req, env, url, user);
     if (path === "friends") return people(env, user);
     if (path === "met") return met(env, user);
     if (path === "past") return past(env, user);
@@ -135,8 +137,15 @@ async function setName(req, env, url, u, b) {
   return json(me({ name }), 200, { "set-cookie": await openSession(env, url, id, false) });
 }
 
+// The feedback module (feedback.js) gets told who is here, and nothing else about them.
 async function say(req, env, url, u, b) {
-  return feedback(req, env, u, b, async () => { const id = await newUser(env, ""); return { id, headers: { "set-cookie": await openSession(env, url, id, false) } }; });
+  return feedback({
+    db: env.DB, me: u && { id: u.id, account: !!u.login, admin: await isMaker(env, u) },
+    place: await mac(env, "feedback", addressOf(req.headers.get("cf-connecting-ip"))),
+    // Only a few new guests an hour from one address, or dropping the cookie would give votes without end.
+    guest: async () => { if (await limited(req, env, "feedback-new", 10)) return null; const id = await newUser(env, ""); return { id, headers: { "set-cookie": await openSession(env, url, id, false) } }; },
+    more: async () => ({ people: await numbers(env) }),
+  }, b);
 }
 
 async function remember(req, env, url, u) {
@@ -153,7 +162,7 @@ async function remember(req, env, url, u) {
 // Deletes the person: their lists, their history and, if they have one, their account.
 async function forget(req, env, url, u) {
   if (u?.login) await shelfOf(env, u.id).clear();
-  if (u) await env.DB.batch(["DELETE FROM lists WHERE user = ?", "DELETE FROM visits WHERE user = ?", "DELETE FROM sessions WHERE user = ?", "DELETE FROM past WHERE user = ?", "DELETE FROM prefs WHERE user = ?", "DELETE FROM circle_people WHERE who = ?1 OR circle IN (SELECT id FROM circles WHERE user = ?1)", "DELETE FROM circles WHERE user = ?", "DELETE FROM friend_links WHERE user = ?", "DELETE FROM friends WHERE ?1 IN (who, whom)", "DELETE FROM invites WHERE ?1 IN (user, \"by\")", "DELETE FROM feedback_votes WHERE user = ?1 OR post IN (SELECT id FROM feedback WHERE user = ?1)", "DELETE FROM feedback WHERE user = ?", "DELETE FROM owners WHERE user = ?", "DELETE FROM users WHERE id = ?"].map(q => env.DB.prepare(q).bind(u.id)));
+  if (u) await env.DB.batch([...forgetFeedback(env.DB, u.id), ...["DELETE FROM lists WHERE user = ?", "DELETE FROM visits WHERE user = ?", "DELETE FROM sessions WHERE user = ?", "DELETE FROM past WHERE user = ?", "DELETE FROM prefs WHERE user = ?", "DELETE FROM circle_people WHERE who = ?1 OR circle IN (SELECT id FROM circles WHERE user = ?1)", "DELETE FROM circles WHERE user = ?", "DELETE FROM friend_links WHERE user = ?", "DELETE FROM friends WHERE ?1 IN (who, whom)", "DELETE FROM invites WHERE ?1 IN (user, \"by\")", "DELETE FROM owners WHERE user = ?", "DELETE FROM users WHERE id = ?"].map(q => env.DB.prepare(q).bind(u.id))]);
   return json(me(null), 200, { "set-cookie": cookie(url, "", 0) });
 }
 
@@ -178,7 +187,7 @@ async function signup(req, env, url, u, b) {
     await env.DB.prepare("UPDATE users SET login = ?, salt = ?, pass = ?, recovery = ?, remember = 1, name = CASE WHEN name = '' THEN ? ELSE name END WHERE id = ?")
       .bind(login, salt, await mac(env, "pass", salt, b.key), await mac(env, "recovery", salt, plainCode(code)), clean(b.login, MAX.name), id).run();
   } catch (e) { if (/UNIQUE/i.test(String(e))) return fail("taken", 409); throw e; }
-  await env.DB.prepare("DELETE FROM sessions WHERE user = ?").bind(id).run();
+  await env.DB.batch([env.DB.prepare("DELETE FROM sessions WHERE user = ?").bind(id), ...claim(env.DB, id, id)]);
   const fresh = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(id).first();
   return json({ ...me(fresh), recovery: code }, 201, { "set-cookie": await openSession(env, url, id, true) });
 }
@@ -197,9 +206,7 @@ async function bringIn(env, from, to) {
     env.DB.prepare("DELETE FROM visits WHERE user = ?").bind(from.id),
     env.DB.prepare("UPDATE OR IGNORE prefs SET user = ? WHERE user = ?").bind(to, from.id),      // the account's own settings win
     env.DB.prepare("DELETE FROM prefs WHERE user = ?").bind(from.id),
-    env.DB.prepare("UPDATE feedback SET user = ? WHERE user = ?").bind(to, from.id),
-    env.DB.prepare("UPDATE OR IGNORE feedback_votes SET user = ? WHERE user = ?").bind(to, from.id),
-    env.DB.prepare("DELETE FROM feedback_votes WHERE user = ?1 OR (user = ?2 AND post IN (SELECT id FROM feedback WHERE user = ?2))").bind(from.id, to),      // no votes on what is now your own
+    ...claim(env.DB, from.id, to),
     env.DB.prepare("DELETE FROM sessions WHERE user = ?").bind(from.id),
     env.DB.prepare("DELETE FROM users WHERE id = ?").bind(from.id),
   ]);

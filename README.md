@@ -104,7 +104,7 @@ Friends are invited to a wheel by name. The invitation waits on their start page
 
 A line of links at the bottom of the start page, hidden while you're on a wheel: `/about`, `/faq`, `/feedback`, `/ai` and `/privacy` (plain pages in `public/`, English only), and the maker's donation and links pages. **Each fact has one home:** About says why and how, the FAQ holds the details, For AI has the rules for bots, Privacy says what is kept. The others link there. **One thing is said twice on purpose:** when to use it and when not, for AIs on `/ai` and with everyday examples on `/about`, which also names one tool for each "when not" (chosen and checked 2026-12-23; look again now and then). **When what the app stores or does changes, `privacy.html` and `faq.html` change with it.** `robots.txt`, `sitemap.xml`, `llms.txt` and the facts in `index.html` are for search engines and AIs; wheels and friend links ask not to be listed (`_headers`). If the site's address changes, change it in all of these.
 
-**Feedback.** Anyone can post, without a name, with one or more tags (idea, problem, review, general). Voting takes an account. A guest's post waits until the maker shows it or moves it on from "Open". "Make it private" keeps a post between its writer and the maker. The maker's account (DEPLOY.md) can answer, change the tags, set where it stands, hide or delete. When the page itself breaks it sends the error message to the server's log, without a name or a wheel's address.
+**Feedback** is a module that stands on its own: `src/feedback.js`, `public/feedback.js`, `public/feedback.css` and three tables. The app only tells it who is there (`say` in `src/worker.js`). Anyone can post, without a name, with one or more tags (idea, problem, review, general). A guest's post waits until the maker shows it or moves it on from "Unreviewed". "Make feedback private" keeps a post between its writer and the maker. Votes from accounts decide the order; guests' votes are counted apart. Ten posts a day and one a minute, per account, or per address without one. The maker's account (DEPLOY.md) can answer, change the tags, set where it stands, hide or delete, and sort and filter by state, date, tag, votes and account or guest. When the page itself breaks it sends the error message to the server's log, without a name or a wheel's address.
 
 ## Files
 
@@ -113,12 +113,13 @@ A line of links at the bottom of the start page, hidden while you're on a wheel:
 | `src/odds.js` | The vote math, cutting the wheel, choosing the winner |
 | `src/room.js` | One live room: who may do what, and what each person sees. Also each account's picture shelf |
 | `src/worker.js` | Accounts, saved lists and the door to each room |
-| `src/feedback.js` | The feedback board, the maker's side of it, and reports of page errors |
+| `src/feedback.js` | The feedback module: posts, votes, limits, the maker's side |
+| `src/maker.js` | Who the maker is, rough numbers, and reports of page errors |
 | `src/friends.js` | Friends, the friend link and invitations |
 | `src/common.js` | Small helpers the API's files share, rate limits included |
 | `public/` | The page (`words.js` and `lang/` are the languages): no framework, no build step. `fonts/` holds Space Grotesk and the needed parts of DotGothic16, both under the SIL Open Font License |
 | `schema.sql` | Database tables |
-| `tests/` | `npm test` checks the math, links, names on the wheel, colours and languages. `npm run test:rooms`, `test:friends`, `test:page`, `test:people`, `test:about` and `test:wheel` play against a running copy, the last four through the real page in a hidden Edge or Chrome. Each needs to be told which copy, because it makes accounts and wheels there: `npm run test:rooms -- http://127.0.0.1:8795` |
+| `tests/` | `npm test` checks the math, links, names on the wheel, colours and languages. `npm run test:rooms`, `test:friends`, `test:page`, `test:start`, `test:people`, `test:about` and `test:wheel` play against a running copy, the last five through the real page in a hidden Edge or Chrome. Each needs to be told which copy, because it makes accounts and wheels there: `npm run test:rooms -- http://127.0.0.1:8795` |
 
 ## Run it on this computer
 

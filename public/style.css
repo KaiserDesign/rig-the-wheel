@@ -200,8 +200,12 @@ button.lever:active:not(:disabled) { transform: translateY(8px); box-shadow: non
 /* home: a dial you can rig before you sign up for anything */
 .home h1 { font-size: clamp(52px, 8.6vw, 108px); line-height: .93; letter-spacing: -.065em; }
 .home .lead { font-size: 20px; max-width: 30em; }
+.try { position: relative; border: 1px solid var(--muted); border-radius: var(--r); padding: 30px 18px 18px; margin-top: 12px; } .try .entries li:last-child { border-bottom: 0; }
+.try .tag { position: absolute; top: -13px; left: 14px; padding: 0 10px; background: var(--bg); font-weight: 600; }
+.later { gap: 4px 20px; } .later:empty { display: none; } .later button.link { padding-inline: 0; }
 .try .entries li { min-height: 60px; padding: 7px 0; }
-.try .odds { font-size: 16px; min-width: 44px; }
+.try .odds { font-size: 16px; min-width: 44px; } .try .pair { display: flex; gap: 6px; }
+@media (max-width: 480px) { .try { padding: 28px 10px 8px; } .try .entries li { gap: 6px; } .try .entries .text { flex-basis: 70px; } .try .entries .text b { font-size: 17px; } .try .entries .vote { min-width: 46px; } }
 
 /* chat; on a phone it docks along the bottom with how many are ready */
 .dock { position: fixed; right: 22px; bottom: calc(22px + env(safe-area-inset-bottom)); z-index: 5; }
@@ -218,6 +222,7 @@ button.lever:active:not(:disabled) { transform: translateY(8px); box-shadow: non
 
 dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); overflow: auto; border: var(--edge); border-radius: var(--r); background: var(--panel); color: var(--ink); padding: 22px; }
 dialog::backdrop { background: rgb(10 12 11 / .72); }
+dialog.wait { animation: wait .3s; } @keyframes wait { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } } @media (prefers-reduced-motion: reduce) { dialog.wait { animation: none; } }
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; } legend { padding: 0; font-weight: 600; }
 .check { display: flex; gap: 10px; align-items: flex-start; font-weight: 500; padding: 8px 0; overflow-wrap: anywhere; }
 .code { font: 400 16px/1.5 Dot, monospace; padding: 14px; border: 1.5px dashed var(--muted); overflow-wrap: anywhere; user-select: all; }
@@ -258,8 +263,11 @@ body:has(.head) #foot { display: none; } body:not(:has(.head)) main { padding-bo
 .page ul, .page ol, .page dl { margin: 0; } .page ul, .page ol { padding-left: 20px; } .page li + li { margin-top: 6px; } .page dt { font-weight: 700; } .page dd { margin: 2px 0 14px; color: var(--muted); }
 .page table { border-collapse: collapse; width: 100%; } .page th, .page td { text-align: left; vertical-align: top; padding: 10px 0; border-top: 1px solid var(--hair); } .page th { width: 34%; padding-right: 16px; }
 .page #top .go { font-weight: 600; white-space: nowrap; padding: 10px 0; } [data-look=light] .page .brand img { content: url(/icon-light.svg); }
-/* feedback */
-.kinds { display: flex; flex-wrap: wrap; gap: 0 22px; } .kinds legend { width: 100%; } 
-#posts { list-style: none; padding: 0; } #posts li { margin: 0; padding: 16px 0; border-top: 1px solid var(--hair); display: grid; gap: 10px; } #posts .row { justify-content: space-between; }
-.answer { border-left: 3px solid var(--main); padding-left: 12px; } #posts [aria-pressed=true], #posts [aria-pressed=true]:hover:not(:disabled) { background: var(--main); color: var(--on-main); } #sent:empty { display: none; }
+/* feedback: the module's own layout is in feedback.css */
+.fb { --fb-accent: var(--main); --fb-on-accent: var(--on-main); --fb-line: var(--hair); --fb-muted: var(--muted); }
 .page dd table { color: var(--ink); margin: 8px 0; } .page p a, .page li a, .page dd a { text-underline-offset: 4px; }
+/* "Should I use this?" on the start page */
+.fit summary { display: flex; align-items: center; gap: 8px; width: fit-content; min-height: 44px; color: var(--hot); font-weight: 600; cursor: pointer; list-style: none; } .fit summary::-webkit-details-marker { display: none; }
+.fit summary::after { content: "+"; font: 400 16px/1 Dot, ui-monospace, monospace; } .fit[open] summary::after { content: "\2212"; }
+.fit > div { border-top: 1px solid var(--hair); padding-top: 14px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 16px 28px; } .fit h2 { font-size: 16px; letter-spacing: 0; margin-bottom: 6px; }
+.fit ul { list-style: none; margin: 0; padding: 0; font-size: 15px; } .fit li { padding: 5px 0; } .fit li a { white-space: nowrap; text-underline-offset: 4px; } .fit p { grid-column: 1 / -1; }
