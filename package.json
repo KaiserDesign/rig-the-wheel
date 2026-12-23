@@ -1,0 +1,26 @@
+{
+  "name": "sway",
+  "version": "2.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "A group wheel where votes change the odds (Cloudflare Worker, Durable Objects and D1).",
+  "scripts": {
+    "dev": "wrangler dev --port 8792",
+    "db:init:local": "wrangler d1 execute sway --local --file=schema.sql",
+    "db:init": "wrangler d1 execute sway --remote --file=schema.sql",
+    "test": "node --test tests/odds.test.js tests/links.test.js tests/fit.test.js tests/colours.test.js tests/words.test.js tests/export.test.js tests/limits.test.js",
+    "test:rooms": "node tests/rooms.test.js",
+    "test:friends": "node tests/friends.test.js",
+    "test:page": "node tests/page.test.js",
+    "test:groups": "node tests/groups.test.js",
+    "test:pages": "node tests/pages.test.js",
+    "test:feedback": "node tests/feedback.test.js",
+    "test:people": "node tests/people.test.js",
+    "test:about": "node tests/about.test.js",
+    "test:wheel": "node tests/wheel.test.js",
+    "test:chat": "node tests/chat.test.js",
+    "deploy": "wrangler deploy --name rig-the-wheel"
+  },
+  "devDependencies": { "wrangler": "4.151.3", "ws": "^8.18.0" }
+}

@@ -1,0 +1,4 @@
+User-agent: *
+Disallow: /api/
+
+Sitemap: https://rig-the-wheel.bhk468.workers.dev/sitemap.xml

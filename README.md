@@ -1,0 +1,150 @@
+# Rig the Wheel
+
+A free spin wheel for groups. Everyone adds options, everyone votes, and the votes change how much of the wheel each option gets. Then someone spins. In general terms, it's a weighted randomizer that a group can share.
+
+**Try it:** https://rig-the-wheel.bhk468.workers.dev · **Run your own:** [on your computer](#run-it-on-this-computer), then [online](DEPLOY.md), on Cloudflare's free plan · **Licence:** [MIT](LICENSE); the fonts keep their own (SIL Open Font License, in `public/fonts/`)
+
+It was built under the name Sway, which is still what the project is called inside the code.
+
+**State:** version 1 is online. The code here can be a step ahead of it.
+
+**Succeeds if** a group can open one link, add, vote and spin on their phones without signing up, and the odds visibly follow the votes.
+**Can't succeed if** joining needs an account, people see different results, or a saved list vanishes without the warning having said it could.
+
+## How it works
+
+1. **Add.** The host starts a wheel and sends the link. Everyone adds options, one at a time, pasted in bulk, or from a saved list with some items unticked. An option always has a name (50 characters), and can have a description (300), one link and one picture. Both boxes count down the characters left. The description is there to read while voting and never shows on the wheel. The same option can't go in twice.
+2. **Vote.** Up, down or nothing on everyone else's options. Alone on a wheel, you vote on your own, up to 5 each way, or skip it. Totals stay hidden until the wheel opens, so nobody just follows the crowd.
+3. **Spin.** Options everyone wants (whoever added it, plus an upvote from every other person here) are marked "Everyone's in" and listed first. The wheel shuffles itself before every spin, and everyone sees the same spin and result. Any result so far can be chosen, or sent to a **runoff**: a temporary wheel of past results and "Everyone's in" options at equal odds, whose spin decides.
+
+**Moving between steps.** Each person says when they're ready ("I'm ready", "Submit my votes"), and everyone sees who is and who isn't. Only the host moves the room on, with or without the people who aren't ready. Going back moves everyone back. The host can skip the vote: every option then gets equal odds, and votes from an earlier round are kept but don't count until voting reopens.
+
+**When someone joins your own wheel.** If you voted on your own options while alone and that setting is off, you're asked whether to keep those votes. Removing them goes back to the group's rule. Keeping them turns on "people can vote on their own options" for everyone, one vote per option each.
+
+**Late changes.** Once adding is closed, anyone can suggest an option or ask to remove their own. The host says yes or no. A late option asks the people who can vote on it to look again; from the wheel, the host can also reopen voting for it, and votes already cast stay.
+
+**Chat.** One chat per wheel, for "not ready yet" and "can we go back?". It also notes each time the room moves on. The last 200 lines are kept. On a computer it is a box under the list of who's here, with a button to jump to it while it's out of sight; on a phone or a narrow window it opens from the button.
+
+"Sit out" takes an option off the wheel without deleting it.
+
+## Getting back in
+
+A browser remembers its place in a wheel for 30 days, even if it is closed. If it forgets (cleared cookies, a new phone):
+
+- **Private link** ("My way back in"): puts the person back in the same place, with their name, options, votes and ready state. Whoever has it is that person in that wheel, so it isn't for sharing.
+- **"I was here before":** join under any name and pick the old one. The host confirms; if the host is the one missing, anyone else in the room can. Joining with the name of someone who's away asks this by itself.
+
+Either way the new and old person become one, so nobody ends up with two votes.
+
+## The vote math
+
+Every option starts at weight 1. `weight = (1 + s × ups) / (1 + s × downs)`, and its chance is its weight divided by everyone's total.
+
+| Votes | Gentle (s = 0.5) | Normal (s = 1) | Strong (s = 2) |
+|---|---|---|---|
+| none | 1× | 1× | 1× |
+| 1 up | 1.5× | 2× | 3× |
+| 2 up | 2× | 3× | 5× |
+| 1 down | 0.67× | 0.5× | 0.33× |
+| 2 down | 0.5× | 0.33× | 0.2× |
+| 1 up, 1 down | 1× | 1× | 1× |
+
+- Four options with no votes get 25% each. If one gets a single upvote, it has 40% and the others 20% each.
+- Nothing ever reaches zero.
+- Weights grow by adding, not multiplying: in a group of ten, nine upvotes make 10×. Doubling per vote would have made it 512×.
+- Heavy options are cut into several slices spread around the wheel. That changes the look, never the odds.
+- The server picks the winner with a secure random source; the page only animates it.
+
+## Settings (host)
+
+Votes or odds set by hand (0.25× to 10×, for solo wheels) · how much a vote counts · voting on your own options (off; always on while you're alone) · who can spin (only the host; or anyone who's ready) · take winners off the wheel (off) · pass on hosting or remove someone. If the host is gone for 30 seconds, someone else can take over. Every setting can be changed mid-game.
+
+**For new wheels.** "Settings for new wheels", behind your name, sets what every wheel you start begins with. A wheel's own settings can be made the usual ones with "Start my next wheels like this". Kept with the person, so an account has them on every device.
+
+## Accounts and saving
+
+| | What is kept | How it can be lost |
+|---|---|---|
+| **Guest** | a name, recent wheels and a place in each, for 30 days | clearing browser data, a private window, a new phone |
+| **Remembered device** | lists and recent wheels, tied to a cookie | clearing browser data, a private window, a new phone |
+| **Account** | the same on any device, plus the pictures in saved lists | forgetting both the password and the recovery code |
+
+Creating an account keeps everything the device had, remembered or not. Logging in to an existing account moves it there: lists, recent wheels, and the person's place in each wheel (options, votes, hosting). If the account was already in one of those wheels, the two places become one. A recent wheel shows who else is in it and what was decided; that lasts as long as the wheel does. The top bar has one button for all of this: your name, or "Log in" before you have one. The username starts as that name; after that the two are separate: the username logs in and never changes, the name is only what others see. No email is asked for, so the recovery code shown at sign-up is the only way back in: Log in, "Use your recovery code", then a new password and a new code.
+
+Wheels delete themselves, chat and pictures included, 30 days after their last use.
+
+**Pictures.** Up to 10 MB going in. The browser redraws them small (at most 1100 pixels, under 500 KB) before sending, which also drops the place and camera details in the photo. They are kept with the wheel. Saving a list copies them to the account; without an account the list is saved without them, after a warning.
+
+## Exporting lists
+
+**Copy** gives the names, one per line, which paste straight into a new list. **File** is a spreadsheet file (CSV) with name, description, link and odds, for one list or all of them. Pictures aren't in it. A name that starts like a formula gets a `'` in front, so a spreadsheet never runs it.
+
+## Groups and past wheels
+
+For accounts. A **group** is your own list of friends, up to 49; only you see it, and the people in it aren't told. "Start a wheel" with one invites everyone in it, and a group can be invited from inside a wheel. Ending a friendship takes the person out of your groups, and you out of theirs.
+
+**Past wheels** lists what you've spun in the last year: title, latest result, and who with an account was there. It is written when the wheel is spun, one line per person, so it outlives the wheel itself. "Same people again" starts a new wheel and invites the ones who are your friends. Deleting an account takes it out of everybody's list.
+
+## Friends
+
+For accounts. Someone is found by their whole username, by opening your friend link (`/f/<code>`), or from the wheels you've been on together; that last list shows only names, never usernames. They accept or decline. A no is quiet: the sender goes on seeing "waiting", and asking again doesn't show up again. Removing a friend works the same way, and your old link won't let them back in. A new link stops the old one.
+
+Friends are invited to a wheel by name. The invitation waits on their start page (an open page looks every 45 seconds) until they open it, say no, or 30 days pass. Nothing is sent to their phone. The rules are in `src/friends.js`.
+
+## Security
+
+- Anyone with a wheel's link can join it. That is the point; the host can remove people. Someone determined can still vote twice by joining from a second browser.
+- The password is stretched in the browser (PBKDF2, 600,000 rounds), so the server never receives it. The server salts and hashes the result with a secret.
+- The login cookie can't be read by scripts, and the database holds only its hash.
+- Links must be ordinary web addresses; the page finds the address in whatever was pasted. Pictures must really be JPEG or WebP, and only people in the wheel can see them.
+- Typed text is only ever shown as text. A strict content policy blocks outside scripts. Requests from other websites are refused.
+- Sign-ups, logins, new wheels and code guesses are rate limited.
+
+## The small print
+
+A line of links at the bottom of the start page, hidden while you're on a wheel: `/about`, `/faq`, `/feedback`, `/ai` and `/privacy` (plain pages in `public/`, English only), and the maker's donation and links pages. **Each fact has one home:** About says why and how, the FAQ holds the details, For AI has the rules for bots, Privacy says what is kept. The others link there. **One thing is said twice on purpose:** when to use it and when not, for AIs on `/ai` and with everyday examples on `/about`, which also names one tool for each "when not" (chosen and checked 2026-12-23; look again now and then). **When what the app stores or does changes, `privacy.html` and `faq.html` change with it.** `robots.txt`, `sitemap.xml`, `llms.txt` and the facts in `index.html` are for search engines and AIs; wheels and friend links ask not to be listed (`_headers`). If the site's address changes, change it in all of these.
+
+**Feedback.** Anyone can post, without a name, with one or more tags (idea, problem, review, general). Voting takes an account. A guest's post waits until the maker shows it or moves it on from "Open". "Make it private" keeps a post between its writer and the maker. The maker's account (DEPLOY.md) can answer, change the tags, set where it stands, hide or delete. When the page itself breaks it sends the error message to the server's log, without a name or a wheel's address.
+
+## Files
+
+| Path | What it is |
+|---|---|
+| `src/odds.js` | The vote math, cutting the wheel, choosing the winner |
+| `src/room.js` | One live room: who may do what, and what each person sees. Also each account's picture shelf |
+| `src/worker.js` | Accounts, saved lists and the door to each room |
+| `src/feedback.js` | The feedback board, the maker's side of it, and reports of page errors |
+| `src/friends.js` | Friends, the friend link and invitations |
+| `src/common.js` | Small helpers the API's files share, rate limits included |
+| `public/` | The page (`words.js` and `lang/` are the languages): no framework, no build step. `fonts/` holds Space Grotesk and the needed parts of DotGothic16, both under the SIL Open Font License |
+| `schema.sql` | Database tables |
+| `tests/` | `npm test` checks the math, links, names on the wheel, colours and languages. `npm run test:rooms`, `test:friends`, `test:page`, `test:people`, `test:about` and `test:wheel` play against a running copy, the last four through the real page in a hidden Edge or Chrome. Each needs to be told which copy, because it makes accounts and wheels there: `npm run test:rooms -- http://127.0.0.1:8795` |
+
+## Run it on this computer
+
+`npm install`, put `SECRET=` and 32 or more random characters in a file named `.dev.vars`, then `npm run db:init:local` and `npm run dev`. Open http://localhost:8792. To be a second person, open http://two.localhost:8792 (a separate cookie).
+
+## Limits
+
+A long name takes two lines on the wheel if its slice has room, and is cut short after that (`public/fit.js`). The server still takes names up to 80, so ones saved before the limit was 50 stay whole.
+
+Per wheel: 50 people, 200 options, 60 per person, 100 pictures. Per account: 100 lists of 200 items, 60 pictures in a list, 300 in all.
+
+## The look
+
+The wheel as a weighing instrument. One look on every step: dark (black and orange, the standard) or light (blue, white, gold and dark gray only: the wheel's slices are one gold, one white and one dark gray, one per option, so the number box and bar in the odds list match the wheel, and picked so neighbours seldom share one; a white option's box stays an outline; `public/colours.js`). Each person switches with the round button at the top, and their browser remembers it. Each step has one main thing on it: the list (add), the pull of your own votes (vote), the dial (spin), then a poster in the look's main colour (decided). In the pull, every vote moves a hill or a pit by the same distance, and the colour moves with every vote: on dark, the lines go from pale gold to red-orange and from pale teal to blue; on light, solid hills go from white to gold and pits from blue to dark gray.
+
+- Every mark shows something true, or it isn't drawn. A slice's width is its share. Hills and pits are your own votes only.
+- Space Grotesk is for reading. The pixel font is only for numbers and measures, at multiples of 16 pixels.
+- An option's number is the same in the list, on the blueprint, on the dial and on the poster.
+- The working name is one constant, `NAME` in `public/app.js` (and the title in `index.html` and `manifest.json`).
+
+## Everyone's in, everyone's out, and the middle of the wheel
+
+An option everyone wants is marked "Everyone's in". One that everybody except the person who added it voted against is marked "Everyone's out", and the host is asked whether to drop it (it sits the round out and can be brought back). A setting drops such options by itself, unless fewer than two would be left; reopening the vote brings them back. A press on the wheel spins it, by the same rules as the button. The middle is a toy: anyone can spin it, on their own screen only.
+
+## Languages
+
+English, Spanish, French, Brazilian Portuguese and Japanese. The page follows the browser's language; the flag at the top changes it, and that browser remembers. Everyone on one wheel can read it in their own language, the chat's own lines included. What people type stays as typed.
+
+The English sentence in the code is the key, and each language is one file, `public/lang/<code>.json`. **To add or correct one:** copy `es.json`, change the right-hand sides (keep `{0}` and the spaces at the ends), add the language to `LANGS` in `public/words.js` and its flag to `public/flags.js`, and run `npm test`: it says which sentences are missing or left over. `node tests/sentences.js es` lists only what's missing. A missing sentence shows in English. The four translations were made by Claude and have not been checked by a native speaker.

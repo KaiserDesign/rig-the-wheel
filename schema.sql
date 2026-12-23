@@ -1,0 +1,59 @@
+-- Sway: people, their sessions and saved lists (Cloudflare D1). Rooms live in their own storage (src/room.js).
+CREATE TABLE IF NOT EXISTS users (
+  id       TEXT PRIMARY KEY,
+  name     TEXT NOT NULL DEFAULT '',     -- the name shown in rooms
+  login    TEXT UNIQUE,                  -- NULL until they make an account
+  salt     TEXT, pass TEXT, recovery TEXT,
+  remember INTEGER NOT NULL DEFAULT 0,   -- 1 once they said yes to being remembered on a device
+  created  INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  hash    TEXT PRIMARY KEY,              -- a keyed hash of the cookie, never the cookie itself
+  user    TEXT NOT NULL,
+  expires INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user);
+CREATE TABLE IF NOT EXISTS lists (
+  id      TEXT PRIMARY KEY,
+  user    TEXT NOT NULL,
+  name    TEXT NOT NULL,
+  items   TEXT NOT NULL,                 -- JSON: [{ text, about?, w?, link?, img? }]; img is a picture on the account's shelf (src/room.js)
+  updated INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS lists_user ON lists (user);
+CREATE TABLE IF NOT EXISTS visits (      -- rooms a remembered person has opened, for "Recent wheels"
+  user TEXT NOT NULL, room TEXT NOT NULL, title TEXT NOT NULL, ts INTEGER NOT NULL,
+  PRIMARY KEY (user, room)
+);
+CREATE TABLE IF NOT EXISTS hits (        -- rate limits: keyed hashes, cleared after an hour or so
+  who TEXT NOT NULL, ts INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS hits_who ON hits (who, ts);
+CREATE TABLE IF NOT EXISTS friends (     -- one row for each side; the states are explained in src/friends.js
+  who TEXT NOT NULL, whom TEXT NOT NULL, state TEXT NOT NULL, ts INTEGER NOT NULL,
+  PRIMARY KEY (who, whom)
+);
+CREATE INDEX IF NOT EXISTS friends_whom ON friends (whom);
+CREATE TABLE IF NOT EXISTS circles (     -- a group: one person's own list of friends to start a wheel with
+  id TEXT PRIMARY KEY, user TEXT NOT NULL, name TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS circles_user ON circles (user);
+CREATE TABLE IF NOT EXISTS circle_people (circle TEXT NOT NULL, who TEXT NOT NULL, PRIMARY KEY (circle, who));
+CREATE INDEX IF NOT EXISTS circle_people_who ON circle_people (who);
+CREATE TABLE IF NOT EXISTS past (        -- wheels an account has spun: one row per person and wheel, kept a year
+  user TEXT NOT NULL, room TEXT NOT NULL, title TEXT NOT NULL, won TEXT NOT NULL, ts INTEGER NOT NULL,
+  PRIMARY KEY (user, room)
+);
+CREATE INDEX IF NOT EXISTS past_room ON past (room);
+CREATE TABLE IF NOT EXISTS prefs (user TEXT PRIMARY KEY, start TEXT NOT NULL);     -- JSON: the settings their new wheels start with
+CREATE TABLE IF NOT EXISTS friend_links (code TEXT PRIMARY KEY, user TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS invites (     -- a friend asked someone to a wheel; gone once they open it, say no, or 30 days pass
+  user TEXT NOT NULL, room TEXT NOT NULL, "by" TEXT NOT NULL, title TEXT NOT NULL, ts INTEGER NOT NULL,
+  PRIMARY KEY (user, room)
+);
+CREATE TABLE IF NOT EXISTS feedback (    -- the public board (src/feedback.js); quiet: private, for its writer and the maker; waiting: a guest's, not checked yet
+  id TEXT PRIMARY KEY, user TEXT NOT NULL, tags TEXT NOT NULL, text TEXT NOT NULL, quiet INTEGER NOT NULL DEFAULT 0, waiting INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0,
+  state TEXT NOT NULL DEFAULT 'open', reply TEXT NOT NULL DEFAULT '', ts INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS feedback_votes (post TEXT NOT NULL, user TEXT NOT NULL, v INTEGER NOT NULL, PRIMARY KEY (post, user));
+CREATE TABLE IF NOT EXISTS owners (user TEXT PRIMARY KEY);      -- who answers feedback; put there by hand (DEPLOY.md)

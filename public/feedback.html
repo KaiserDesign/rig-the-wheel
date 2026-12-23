@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Feedback · Rig the Wheel</title>
+<meta name="description" content="Report a problem or suggest an idea for Rig the Wheel, and vote on what others said.">
+<meta name="theme-color" content="#0f1211">
+<link rel="describedby" href="/llms.txt" type="text/markdown">
+<link rel="canonical" href="https://rig-the-wheel.bhk468.workers.dev/feedback">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<script src="/look.js"></script>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="page">
+<header id="top"><a class="brand" href="/"><img src="/icon.svg" alt=""><span>Rig the Wheel</span></a><a class="go" href="/">Start a wheel</a></header>
+<main id="main">
+<h1>Feedback</h1>
+<p class="lead">Found a problem, or have an idea? Say it here, and vote on what others said.</p>
+<form id="say" class="stack" method="post">
+<label>Your feedback<textarea name="text" maxlength="600" required aria-describedby="left"></textarea></label>
+<p id="left" class="small muted"></p>
+<fieldset class="kinds"><legend>Tags <span class="small muted">Pick all that fit</span></legend>
+<label class="check"><input type="checkbox" name="tag" value="idea">Idea</label>
+<label class="check"><input type="checkbox" name="tag" value="problem">Problem</label>
+<label class="check"><input type="checkbox" name="tag" value="review">Review</label>
+<label class="check"><input type="checkbox" name="tag" value="general">General</label></fieldset>
+<label class="check"><input type="checkbox" name="quiet">Make it private</label>
+<p class="small muted">Public: everyone can read it, without your name. Private: only you and Ben, who runs this site, can. <span id="guest" hidden>You’re not logged in, so a public post shows up once Ben has checked it.</span></p>
+<button class="main">Send</button>
+</form>
+<p id="sent" role="status"></p>
+<section id="desk" class="stack" hidden><h2>For the maker</h2><table><tbody id="numbers"></tbody></table>
+<p class="small muted">Rough counts of people who gave a name, from what the app keeps anyway. Errors and traffic: Cloudflare dashboard, Workers, rig-the-wheel.</p></section>
+<h2>What people said</h2>
+<p id="none" class="muted" hidden>Nothing yet. Yours can be the first.</p>
+<ul id="posts"></ul>
+<noscript><p>This page needs JavaScript.</p></noscript>
+</main>
+<footer id="foot"><a href="/about">About</a><a href="/faq">FAQ</a><a href="/feedback">Feedback</a><a href="/ai">For AI</a><a href="/privacy">Privacy and terms</a><a href="https://benjaminkaiserdonate.carrd.co/" rel="noopener">Donate</a><a href="https://benjaminkaiser.carrd.co/" rel="noopener">More by the maker</a></footer>
+<script type="module" src="/feedback.js"></script>
+</body>
+</html>

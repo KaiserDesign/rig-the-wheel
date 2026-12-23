@@ -1,0 +1,48 @@
+# Cloudflare Worker: serves public/, the /api/ endpoints and the live rooms. See DEPLOY.md.
+name = "sway"
+main = "src/worker.js"
+compatibility_date = "2025-06-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "sway"
+# The live database (DEPLOY.md). The live site is named rig-the-wheel by the deploy command; renaming it here would hide the wheels saved on this computer.
+database_id = "de8fe3d1-1003-48db-ae87-ac9e3ee44098"
+# Keeps the copy on this computer on the data it already has.
+preview_database_id = "00000000-0000-0000-0000-000000000000"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[durable_objects.bindings]]
+name = "SHELVES"
+class_name = "Shelf"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Shelf"]
+
+# Errors, the page's own included, show under this Worker in the Cloudflare dashboard (Issues and Logs). Details last a week; an error's name stays in Issues.
+# Without the issues line below, every publish turns Issues off.
+# Visits are not logged one by one: their addresses hold wheel codes.
+[observability]
+enabled = true
+[observability.logs]
+enabled = true
+invocation_logs = false
+[observability.issues]
+enabled = true
+
+[triggers]
+crons = ["17 4 * * *"]

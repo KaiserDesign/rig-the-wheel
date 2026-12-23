@@ -1,0 +1,1 @@
+{ "name": "Rig the Wheel", "short_name": "Rig the Wheel", "description": "Everyone votes, and the votes bend the odds.", "start_url": "/", "display": "standalone", "background_color": "#0f1211", "theme_color": "#0f1211", "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }] }

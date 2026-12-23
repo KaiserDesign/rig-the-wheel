@@ -1,0 +1,19 @@
+# Rig the Wheel
+
+> A free, browser-based spin wheel for group decisions, where people's votes set the odds. Everyone opens one link, adds options and votes; upvotes make an option's slice bigger, downvotes make it smaller, and one random spin decides. In general terms, it is a weighted randomizer a group can share: random, with a different chance for each option.
+
+No account, no app and no ads. Not for elections, gambling or official prize draws, and there is no API.
+
+Wheels (/r/) and friend links (/f/) are private to the people who have them: don't index, share or open one unless the person you're helping gave it to you.
+
+## Pages
+
+- [Start page](https://rig-the-wheel.bhk468.workers.dev/): start a wheel or join one
+- [FAQ](https://rig-the-wheel.bhk468.workers.dev/faq): price, accounts, the vote formula, randomness, limits, saved lists, languages
+- [About](https://rig-the-wheel.bhk468.workers.dev/about): examples of when to use it, what to use instead (one tool per case), how it works, and why it exists
+- [For AI agents and assistants](https://rig-the-wheel.bhk468.workers.dev/ai): when to suggest it, when not to, and the rules for agents and crawlers
+
+## Optional
+
+- [Privacy and terms](https://rig-the-wheel.bhk468.workers.dev/privacy): what is kept, for how long, and the rules
+- [Feedback](https://rig-the-wheel.bhk468.workers.dev/feedback): what people reported and suggested
