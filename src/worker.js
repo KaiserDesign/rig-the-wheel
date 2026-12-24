@@ -10,6 +10,7 @@
 import { Room, Shelf, clean, cleanLink } from "./room.js";
 import { addressOf, HEX64, LOGIN, ROOM, fail, json, letters, limited, mac, now, rand, roomOf, same } from "./common.js";
 import { claim, feedback, forget as forgetFeedback } from "./feedback.js";
+import { github } from "./feedback-github.js";
 import { isMaker, numbers, oops } from "./maker.js";
 import { friend, linkOwner, met, past, people } from "./friends.js";
 import { rules } from "./odds.js";
@@ -19,14 +20,19 @@ const DAY = 86400;
 const KEEP = 400 * DAY, GUEST = 30 * DAY;
 const MAX = { lists: 100, items: 200, text: 80, about: 300, name: 24, listName: 60, body: 600000, pic: 700000, listPics: 60 };
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(req);
-    try { return await api(req, env, url); }
+    try {
+      const r = await api(req, env, url);
+      if (url.pathname === "/api/feedback" && req.method === "POST" && r.ok) ctx.waitUntil(toGithub(env));
+      return r;
+    }
     catch (e) { console.error(e); return fail("server_error", 500); }
   },
   // Once a day: clear out guests, expired sessions and old rate-limit rows.
   async scheduled(event, env) {
+    await toGithub(env);
     const t = now();
     await env.DB.batch([
       env.DB.prepare("DELETE FROM sessions WHERE expires < ?").bind(t),
@@ -136,6 +142,9 @@ async function setName(req, env, url, u, b) {
   const id = await newUser(env, name);
   return json(me({ name }), 200, { "set-cookie": await openSession(env, url, id, false) });
 }
+
+// Copies feedback to GitHub, only when both settings are there (DEPLOY.md). Never in the way: the page doesn't wait for it, and a failure is tried again.
+const toGithub = (env) => github(env.DB, { token: env.GITHUB_TOKEN, repo: env.GITHUB_REPO, link: (n) => `https://rig-the-wheel.bhk468.workers.dev/desk#${n}` }).catch((e) => console.error("github", e.message));
 
 // The feedback module (feedback.js) gets told who is here, and nothing else about them.
 async function say(req, env, url, u, b) {

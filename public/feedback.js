@@ -1,13 +1,16 @@
 // The feedback module, page side. It draws itself into <div id="feedback" class="fb">, in the site's own look.
 //   data-api    where the server side answers (/api/feedback)
 //   data-maker  who reads it, for the sentences that name them
+//   data-view   "desk" makes it the admin's desk: the list and the tools, no box to write in. Without it, it is the page for everyone, and has no tools
+//   data-desk   on the page for everyone: where the desk is. Only the admin gets to see the link
 // After each load it sends the site a "feedback" event with everything the server said.
-const at = document.getElementById("feedback"), { api = "/api/feedback", maker = "the maker" } = at.dataset;
+const at = document.getElementById("feedback"), { api = "/api/feedback", maker = "the maker", desk: deskAt = "" } = at.dataset, DESK = at.dataset.view === "desk";
 const TAG = { idea: "Idea", problem: "Problem", review: "Review", general: "General" };
 const STATE = { unreviewed: "Unreviewed", interested: "Interested", planned: "Planned", doing: "In progress", done: "Done", declined: "Not planned" };
 const WHY = {
   too_soon: "One post a minute. Give it a moment, then press Send again.", day_full: "That's ten posts today, the most for one day. Come back tomorrow.",
   slow_down: "That's a lot from here. Try again later.", empty: "Write something first.", own_post: "You can't vote on your own.", not_found: "That one is gone. Reload the page.",
+  changed_since: "Something newer changed the same thing. Undo that first.",
 };
 const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
@@ -55,6 +58,9 @@ function similar(text, except) {
   const found = posts.map(({ p, has }) => { const hit = asked.map(w => has.some(y => alike(w, y))); return { p, n: hit.filter(Boolean).length, score: hit.reduce((sum, yes, i) => sum + (yes ? worth[i] : 0), 0) }; });
   return found.filter(x => x.n >= (asked.length > 3 ? 2 : 1)).sort((a, b) => b.score - a.score).slice(0, 5).map(x => x.p);
 }
+const numbered = (p) => p.n && h("a", { class: "fb-no", href: "#" + p.n, "aria-label": `Number ${p.n}, a link to it` }, "#" + p.n);
+// The small line over a post: its number, then what there is to say about it.
+const heading = (p, ...parts) => [numbered(p), (p.n ? " · " : "") + parts.filter(Boolean).join(" · ")];
 const short = (t, max = 140) => (t.length > max ? t.slice(0, max).trimEnd() + "…" : t);
 
 // ---- writing ----
@@ -107,19 +113,19 @@ function remove(p) {
 // What was merged into a post, or added to it.
 function below(m, admin) {
   const save = (hidden) => async () => { await call({ do: "mark", id: m.id, state: m.state, tags: m.tags, reply: m.reply, hidden }); await draw(); };
-  return h("li", {}, h("p", { class: "fb-small" }, ["Also", day.format(m.ts * 1000), m.mine && "yours", m.quiet ? "private" : m.waiting && "not public yet", admin && logins && (m.guest ? "guest" : "account"), m.hidden && "hidden"].filter(Boolean).join(" · ")), h("p", { class: "fb-words" }, m.text), m.reply && h("p", { class: "fb-words fb-answer" }, h("b", {}, "Answer: "), m.reply),
+  return h("li", {}, h("p", { class: "fb-small" }, heading(m, "Also", day.format(m.ts * 1000), m.mine && "yours", m.quiet ? "private" : m.waiting && "not public yet", admin && logins && (m.guest ? "guest" : "account"), m.hidden && "hidden")), h("p", { class: "fb-words" }, m.text), m.reply && h("p", { class: "fb-words fb-answer" }, h("b", {}, "Answer: "), m.reply),
     (admin || m.mine) && h("div", { class: admin ? "fb-bar" : "fb-votes" }, admin && !m.quiet && (m.waiting || m.hidden ? btn("Show", save(false), { class: "mini" }) : btn("Hide", save(true), { class: "mini" })), admin && btn("Take out", async () => { await call({ do: "merge", id: m.id }); await draw(); say("It's a post of its own again."); }, { class: "mini" }), remove(m)));
 }
 // The admin's tools for a post: one line of them, and each choice saves itself. What is needed less often is behind More.
 function tools(p, retitle) {
   const note = h("span", { class: "fb-small", role: "status" }); let clear, line = Promise.resolve();
-  const hint = (text) => { note.textContent = text; clearTimeout(clear); clear = setTimeout(() => { note.textContent = ""; }, 5000); };
+  const hint = (text, line) => { note.replaceChildren(text, ...(line ? [" ", undo(line)] : [])); clearTimeout(clear); clear = setTimeout(() => { note.textContent = ""; }, 8000); };
   // Shown at once, sent one after the other so that quick choices never overtake each other, and put back if it fails.
   function save(change, text = "Saved") {
     const was = { state: p.state, tags: p.tags, reply: p.reply, hidden: p.hidden, waiting: p.waiting, topic: p.topic, pinned: p.pinned, archived: p.archived }, { waiting, ...now } = { ...was, hidden: p.hidden || p.waiting, ...change };
     if (waiting && !p.quiet && change.state && change.state !== "unreviewed") { now.hidden = false; text = "Saved. Everyone can see it now"; }      // where it stands is news for everyone
     Object.assign(p, now, { tags: now.tags.length ? now.tags : ["general"], hidden: now.hidden && !waiting, waiting: now.hidden && waiting }); paint();
-    return line = line.then(() => call({ do: "mark", id: p.id, ...now })).then(() => { hint(text); return true; }, (x) => { Object.assign(p, was); paint(); hint(x.message); return false; });
+    return line = line.then(() => call({ do: "mark", id: p.id, ...now })).then(({ line }) => { if (line) { log.unshift(line); told(); } hint(text, line); return true; }, (x) => { Object.assign(p, was); paint(); hint(x.message); return false; });
   }
   const state = pick("Where it stands", STATE, { onchange: () => { save({ state: state.value }); } }), tags = h("div", { class: "fb-tags", onchange: () => { save({ tags: ticked(tags) }); } }, tagBoxes(p.tags));
   const show = btn("", () => { const out = p.hidden || p.waiting; save({ hidden: !out }, out ? "Everyone can see it" : "Hidden from everyone else"); });
@@ -158,7 +164,7 @@ function row(p, admin) {
   const head = h("p", { class: "fb-small" }), reply = h("p", { class: "fb-words fb-answer" }); let vote = votes(p);
   // Where a post stands is already on the admin's line of tools, so it isn't said twice there.
   const title = () => {
-    head.textContent = [p.pinned && "Pinned", p.tags.map(t => TAG[t]).join(", "), !admin && STATE[p.state], day.format(p.ts * 1000), p.mine && "yours", admin && logins && (p.guest ? "guest" : "account"), p.hidden && "hidden", p.archived && "archived", p.topic].filter(Boolean).join(" · ");
+    head.replaceChildren(...heading(p, p.pinned && "Pinned", p.tags.map(t => TAG[t]).join(", "), !admin && STATE[p.state], day.format(p.ts * 1000), p.mine && "yours", admin && logins && (p.guest ? "guest" : "account"), p.hidden && "hidden", p.archived && "archived", p.topic).filter(Boolean));
     reply.replaceChildren(h("b", {}, "Answer: "), p.reply); reply.hidden = !p.reply; const fresh = votes(p); vote.replaceWith(fresh); vote = fresh;
   };
   title();
@@ -168,13 +174,33 @@ function row(p, admin) {
     p.more.length > 0 && h("ul", { class: "fb-posts fb-more" }, p.more.map(m => below(m, admin))));
 }
 
-// ---- the admin's sorting and filtering ----
+// ---- the log ----
+
+let log = [];
+const lines = h("ul", { class: "fb-log" }), logged = h("section", { class: "fb-logged", hidden: true }, h("h2", {}, "Log"), lines);
+const undo = (l) => btn("Undo", async () => { await call({ do: "undo", id: l.id }); await draw(); say(`Undone: ${did(l)}.`); }, { class: "mini fb-undo", "aria-label": `Undo: ${did(l)}` });
+// One line of the log in words.
+function did({ n, kind, was, set }) {
+  const who = n ? "#" + n : "A post", has = (k) => Object.hasOwn(set, k);
+  if (kind === "drop") return `${who} deleted`; if (kind === "split") return `${who} split in two`; if (kind === "merge") return set.under ? `${who} merged into #${set.n}` : `${who} taken out again`;
+  return who + " " + [has("state") && `moved to ${STATE[set.state]}`, has("reply") && (set.reply ? (was.reply ? "answer changed" : "answered") : "answer removed"), has("waiting") ? !set.waiting && "shown to everyone" : has("hidden") && (set.hidden ? "hidden" : "shown again"),
+    has("pinned") && (set.pinned ? "pinned" : "unpinned"), has("archived") && (set.archived ? "archived" : "put back"), has("tags") && `tagged ${set.tags.split(" ").map(t => TAG[t]).join(", ")}`, has("topic") && (set.topic ? `topic “${set.topic}”` : "topic removed")].filter(Boolean).join(", ");
+}
+const time = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+let longer = false;
+function told() {
+  const some = longer ? log : log.slice(0, 5); logged.hidden = !DESK || !log.length;
+  lines.replaceChildren(...some.map(l => h("li", { class: l.undone && "fb-undone" }, h("span", {}, did(l)), h("span", { class: "fb-small" }, time.format(l.ts * 1000)), l.undone ? h("span", { class: "fb-small" }, "undone") : l.kind !== "drop" && undo(l))),
+    ...(log.length > some.length ? [h("li", {}, btn(`Show all ${log.length}`, async () => { longer = true; told(); }, { class: "mini fb-undo" }))] : []));
+}
+
+// ---- the desk's sorting and filtering ----
 
 const net = (p) => p.up - p.down, guestNet = (p) => p.guestUp - p.guestDown;
 const ORDER = { newest: (a, b) => b.ts - a.ts, oldest: (a, b) => a.ts - b.ts, all: (a, b) => net(b) + guestNet(b) - net(a) - guestNet(a), accounts: (a, b) => net(b) - net(a), guests: (a, b) => guestNet(b) - guestNet(a) };
 const list = h("ul", { class: "fb-posts" }), none = h("p", { class: "fb-small", hidden: true }), all = new Map();       // post -> its line
 const by = {
-  state: pick("State", { "": "Any state", ...STATE, archived: "Archived" }), days: pick("Sent", { "": "Any time", "1 day": "Last 24 hours", "7 days": "Last 7 days", "30 days": "Last 30 days" }),
+  state: pick("State", { needs: "Needs you", "": "Any state", ...STATE, archived: "Archived" }), days: pick("Sent", { "": "Any time", "1 day": "Last 24 hours", "7 days": "Last 7 days", "30 days": "Last 30 days" }),
   from: pick("From", { "": "Accounts and guests", account: "Accounts only", guest: "Guests only" }), tag: pick("Tag", { "": "Any tag", ...TAG }),
   topic: pick("Topic", { "": "Any topic" }), sort: pick("Sort by", { newest: "Newest first", oldest: "Oldest first", all: "Most votes, all", accounts: "Most account votes", guests: "Most guest votes" }),
 };
@@ -187,37 +213,55 @@ function topics() {
   known.replaceChildren(...sorted.map(([t]) => h("option", { value: t })));
 }
 const shownOf = h("p", { class: "fb-small", role: "status" });
-const news = btn("Unreviewed this week", async () => { for (const s of Object.values(by)) s.selectedIndex = 0; by.state.value = "unreviewed"; by.days.value = "7 days"; arrange(); });
+const clear = () => { for (const s of Object.values(by)) s.selectedIndex = 0; };
+// Nothing was decided about it yet, or something under it still waits to be let in.
+const needs = (p) => !p.archived && (p.state === "unreviewed" || p.more.some(m => m.waiting && !m.quiet));
+const news = btn("Unreviewed this week", async () => { clear(); by.state.value = "unreviewed"; by.days.value = "7 days"; arrange(); });
 const desk = h("div", { class: "fb-desk", hidden: true, onchange: () => arrange() }, h("div", { class: "fb-filters" }, Object.values(by)), h("div", { class: "fb-row" }, news, shownOf), known);
 // Moves and hides lines instead of drawing them again, so nothing half typed is lost.
 function arrange() {
   if (!desk.hidden) {
-    const since = by.days.value && Date.now() / 1000 - parseInt(by.days.value) * 86400, fits = (p) => (by.state.value === "archived" ? p.archived : !p.archived && (!by.state.value || p.state === by.state.value)) && (!by.topic.value || p.topic === by.topic.value) && p.ts >= since && (!by.from.value || p.guest === (by.from.value === "guest")) && (!by.tag.value || p.tags.includes(by.tag.value));
+    const since = by.days.value && Date.now() / 1000 - parseInt(by.days.value) * 86400, fits = (p) => (by.state.value === "archived" ? p.archived : by.state.value === "needs" ? needs(p) : !p.archived && (!by.state.value || p.state === by.state.value)) && (!by.topic.value || p.topic === by.topic.value) && p.ts >= since && (!by.from.value || p.guest === (by.from.value === "guest")) && (!by.tag.value || p.tags.includes(by.tag.value));
     const posts = [...all.keys()].sort((a, b) => b.pinned - a.pinned || ORDER[by.sort.value](a, b) || b.ts - a.ts);
     let n = 0;
     for (const p of posts) { const li = all.get(p); li.hidden = !fits(p); li.classList.remove("fb-away"); if (!li.hidden) n++; list.append(li); }
-    shownOf.textContent = `${n} of ${posts.length}`;
-  }
-  none.hidden = all.size > 0;
+    shownOf.textContent = `${n} of ${posts.length}`; none.hidden = n > 0;
+    none.textContent = !posts.length ? "No feedback yet." : by.state.value === "needs" ? "Nothing needs you right now. “Any state” shows everything." : "Nothing here fits these filters.";
+  } else none.hidden = all.size > 0;
 }
 
+// An address that ends in #12 opens number 12, whatever the filters say.
+function jump() {
+  const n = Number(/^#(\d+)$/.exec(location.hash)?.[1]); if (!n) return;
+  const p = [...all.keys()].find(p => p.n === n || p.more.some(m => m.n === n)); if (!p) return say(`Number ${n} isn't here.`);
+  if (all.get(p).hidden) { clear(); by.state.value = p.archived ? "archived" : ""; arrange(); }
+  for (const li of list.children) li.classList.toggle("fb-here", li === all.get(p));
+  all.get(p).scrollIntoView({ block: "center" });
+}
+addEventListener("hashchange", jump);
+
 const apart = h("p", { class: "fb-small", hidden: true }, "You can vote without an account. Guests' votes are counted separately.");
+const door = h("p", { class: "fb-small", hidden: true }, h("a", { href: deskAt }, "Open your desk"), " to answer and sort. This page is what everyone sees.");
+// On the page for everyone, the admin sees what everyone sees, and their own posts.
+const everyones = (list) => list.filter(p => p.mine || !(p.hidden || p.waiting || p.quiet || p.archived)).map(({ hidden, archived, guest, topic, ...p }) => ({ ...p, ...(p.more ? { more: everyones(p.more) } : {}) }));
+let first = true;
 async function draw() {
   const d = await call();
-  account = d.account; logins = d.logins !== false; tell(); apart.hidden = account || !logins || !d.posts.length; desk.hidden = !d.admin;
+  if (DESK && !d.admin) { at.replaceChildren(h("p", {}, "This is the desk of whoever runs this site. Log in as them, then reload.")); return; }
+  account = d.account; logins = d.logins !== false; tell(); apart.hidden = DESK || account || !logins || !d.posts.length; desk.hidden = !DESK; door.hidden = DESK || !d.admin || !deskAt; log = d.log || []; told();
   if (!logins) { by.from.hidden = true; for (const o of [...by.sort.options]) if (o.value === "accounts" || o.value === "guests") o.remove(); by.sort.querySelector("[value=all]").textContent = "Most votes"; }
   // A line that hasn't changed stays as it is, and a new one takes over a half typed answer: drawing again never costs anyone their words.
-  const old = new Map([...all].map(([p, li]) => [p.id, [p, li]])), same = (p) => JSON.stringify([p.text, p.tags, p.state, p.reply, p.quiet, p.waiting, p.hidden, p.archived, p.pinned, p.topic, p.more]);
+  const old = new Map([...all].map(([p, li]) => [p.id, [p, li]])), same = (p) => JSON.stringify([p.n, p.text, p.tags, p.state, p.reply, p.quiet, p.waiting, p.hidden, p.archived, p.pinned, p.topic, p.more]);
   all.clear();
-  for (const p of d.posts) {
+  for (const p of DESK ? d.posts : everyones(d.posts)) {
     const [was, li] = old.get(p.id) || [], typed = li?.querySelector("[placeholder=Answer]")?.value;
     if (was && same(was) === same(p)) { all.set(Object.assign(was, p), li); was.paint?.(); continue; }
-    const fresh = row(p, d.admin); all.set(p, fresh);
-    if (d.admin && typed !== undefined && typed !== was.reply) { fresh.querySelector("[placeholder=Answer]").value = typed; fresh.querySelector(".fb-bar [aria-expanded]").click(); }
+    const fresh = row(p, DESK); all.set(p, fresh);
+    if (DESK && typed !== undefined && typed !== was.reply) { fresh.querySelector("[placeholder=Answer]").value = typed; fresh.querySelector(".fb-bar [aria-expanded]").click(); }
   }
-  list.replaceChildren(...all.values()); none.textContent = "Nothing yet. Yours can be the first."; topics(); arrange();
+  list.replaceChildren(...all.values()); none.textContent = "Nothing yet. Yours can be the first."; topics(); arrange(); if (first) { first = false; jump(); }
   at.dispatchEvent(new CustomEvent("feedback", { detail: d }));
 }
 
-at.replaceChildren(form, said, h("h2", {}, "What people said"), apart, desk, none, list);
+at.replaceChildren(...(DESK ? [desk, said, none, list, logged] : [door, form, said, h("h2", {}, "What people said"), apart, none, list]));
 tell(); draw().catch((x) => say(x.message));

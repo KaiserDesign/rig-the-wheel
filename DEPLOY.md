@@ -13,7 +13,9 @@ Run these in this folder. If you're not logged in: `npx wrangler login`.
 
 **Check after publishing:** open the site, start a wheel and spin it. Don't run the tests against the live site: they leave dozens of made-up people and wheels there.
 
-**Your side of the feedback page:** make an account on the live site, then, with your username in place of NAME: `npx wrangler d1 execute sway --remote --command "INSERT OR IGNORE INTO owners SELECT id FROM users WHERE login = 'NAME'"`. After that, that account sees every post, can answer, hide and delete, and sees the rough numbers.
+**Your side of the feedback page:** make an account on the live site, then, with your username in place of NAME: `npx wrangler d1 execute sway --remote --command "INSERT OR IGNORE INTO owners SELECT id FROM users WHERE login = 'NAME'"`. After that, that account has a desk at `/desk`: every post, the tools, a log with Undo, and the rough numbers.
+
+**Feedback as GitHub issues, optional:** off unless both settings exist. Make a fine-grained key on GitHub for one repository with only "Issues: read and write", then `npx wrangler secret put GITHUB_TOKEN --name rig-the-wheel` and the same for `GITHUB_REPO` (`owner/name`). In a public repository only public words go along. To stop: `npx wrangler secret delete GITHUB_TOKEN --name rig-the-wheel`.
 
 **Errors and traffic:** Cloudflare dashboard, Workers & Pages, rig-the-wheel. Metrics has the traffic, Logs and Issues the errors.
 

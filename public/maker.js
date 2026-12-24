@@ -1,4 +1,4 @@
-// On the feedback page, for the maker only: rough numbers about the site, under the list.
+// On the maker's desk: rough numbers about the site, under the list.
 import { h } from "/dom.js";
 document.getElementById("feedback").addEventListener("feedback", ({ detail: { people } }) => {
   if (!people) return;

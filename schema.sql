@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS invites (     -- a friend asked someone to a wheel; g
   user TEXT NOT NULL, room TEXT NOT NULL, "by" TEXT NOT NULL, title TEXT NOT NULL, ts INTEGER NOT NULL,
   PRIMARY KEY (user, room)
 );
--- The feedback module's four tables (src/feedback.js). guest: sent without an account.
+-- The feedback module's tables (src/feedback.js). guest: sent without an account.
 CREATE TABLE IF NOT EXISTS feedback (    -- quiet: private, for its writer and the maker; waiting: a guest's, not let in yet
   id TEXT PRIMARY KEY, user TEXT NOT NULL, guest INTEGER NOT NULL DEFAULT 0, tags TEXT NOT NULL, text TEXT NOT NULL,
   quiet INTEGER NOT NULL DEFAULT 0, waiting INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0,
@@ -63,4 +63,11 @@ CREATE TABLE IF NOT EXISTS feedback_desk (post TEXT PRIMARY KEY, pinned INTEGER 
 CREATE INDEX IF NOT EXISTS feedback_desk_under ON feedback_desk (under);
 CREATE TABLE IF NOT EXISTS feedback_hits (who TEXT NOT NULL, ts INTEGER NOT NULL);     -- its limits: scrambled addresses and account ids, for a day
 CREATE INDEX IF NOT EXISTS feedback_hits_who ON feedback_hits (who, ts);
+-- Every post's number, counted up and never used twice. The second line gives one to any post that has none yet, oldest first.
+CREATE TABLE IF NOT EXISTS feedback_no (n INTEGER PRIMARY KEY AUTOINCREMENT, post TEXT NOT NULL UNIQUE);
+INSERT INTO feedback_no (post) SELECT id FROM feedback WHERE id NOT IN (SELECT post FROM feedback_no) ORDER BY ts, rowid;
+-- What the admin did, so it can be undone. was and set: the values before and after, as JSON; never anyone's words but the admin's own answers.
+CREATE TABLE IF NOT EXISTS feedback_log (id TEXT PRIMARY KEY, ts INTEGER NOT NULL, post TEXT NOT NULL, n INTEGER, kind TEXT NOT NULL, was TEXT NOT NULL, "set" TEXT NOT NULL, undone INTEGER NOT NULL DEFAULT 0);
+-- Only for the optional github.js: which issue is a post's copy. Stays empty without it.
+CREATE TABLE IF NOT EXISTS feedback_github (post TEXT PRIMARY KEY, issue INTEGER NOT NULL, seen TEXT NOT NULL, ts INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS owners (user TEXT PRIMARY KEY);      -- who answers feedback; put there by hand (DEPLOY.md)
