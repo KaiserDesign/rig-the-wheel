@@ -51,13 +51,16 @@ CREATE TABLE IF NOT EXISTS invites (     -- a friend asked someone to a wheel; g
   user TEXT NOT NULL, room TEXT NOT NULL, "by" TEXT NOT NULL, title TEXT NOT NULL, ts INTEGER NOT NULL,
   PRIMARY KEY (user, room)
 );
--- The feedback module's three tables (src/feedback.js). guest: sent without an account.
+-- The feedback module's four tables (src/feedback.js). guest: sent without an account.
 CREATE TABLE IF NOT EXISTS feedback (    -- quiet: private, for its writer and the maker; waiting: a guest's, not let in yet
   id TEXT PRIMARY KEY, user TEXT NOT NULL, guest INTEGER NOT NULL DEFAULT 0, tags TEXT NOT NULL, text TEXT NOT NULL,
   quiet INTEGER NOT NULL DEFAULT 0, waiting INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0,
   state TEXT NOT NULL DEFAULT 'unreviewed', reply TEXT NOT NULL DEFAULT '', ts INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS feedback_votes (post TEXT NOT NULL, user TEXT NOT NULL, v INTEGER NOT NULL, guest INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (post, user));
+-- How the maker arranges the posts. under: the post it was merged into, or added to by its writer; its words and votes stay its own, so it can be taken out again.
+CREATE TABLE IF NOT EXISTS feedback_desk (post TEXT PRIMARY KEY, pinned INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0, topic TEXT NOT NULL DEFAULT '', under TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS feedback_desk_under ON feedback_desk (under);
 CREATE TABLE IF NOT EXISTS feedback_hits (who TEXT NOT NULL, ts INTEGER NOT NULL);     -- its limits: scrambled addresses and account ids, for a day
 CREATE INDEX IF NOT EXISTS feedback_hits_who ON feedback_hits (who, ts);
 CREATE TABLE IF NOT EXISTS owners (user TEXT PRIMARY KEY);      -- who answers feedback; put there by hand (DEPLOY.md)

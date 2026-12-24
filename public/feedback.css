@@ -14,3 +14,6 @@
 .fb-answer { border-left: 3px solid var(--fb-accent, #1a6b4a); padding-left: 12px; }
 .fb .fb-vote[aria-pressed=true], .fb .fb-vote[aria-pressed=true]:hover:not(:disabled) { background: var(--fb-accent, #1a6b4a); color: var(--fb-on-accent, #fff); }
 .fb-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 10px; }
+.fb-near { display: grid; gap: 10px; border-left: 3px solid var(--fb-accent, #1a6b4a); padding-left: 12px; } .fb .fb-near .fb-posts > li, .fb-reshape .fb-posts > li { padding: 10px 0; }
+.fb .fb-more { margin-left: 16px; } .fb .fb-more > li { padding: 10px 0; } .fb-reshape summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; width: fit-content; text-decoration: underline; text-underline-offset: 4px; }
+.fb-reshape button { justify-self: start; } .fb input[type=range] { width: 100%; padding: 0; margin: 8px 0; accent-color: var(--fb-accent, #1a6b4a); }

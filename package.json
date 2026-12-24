@@ -17,6 +17,7 @@
     "test:groups": "node tests/groups.test.js",
     "test:pages": "node tests/pages.test.js",
     "test:feedback": "node tests/feedback.test.js",
+    "test:tidy": "node tests/tidy.test.js",
     "test:people": "node tests/people.test.js",
     "test:about": "node tests/about.test.js",
     "test:wheel": "node tests/wheel.test.js",
