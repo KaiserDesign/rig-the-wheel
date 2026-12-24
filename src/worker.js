@@ -111,7 +111,7 @@ async function api(req, env, url) {
   if (raw.length > MAX.body) return fail("too_big", 413);
   let b; try { b = JSON.parse(raw); } catch { return fail("bad_request"); }
   if (!b || typeof b !== "object") return fail("bad_request");
-  const all = { feedback: say, oops: (req, env, url, u, b) => oops(req, env, b), name: setName, remember, forget, signup, login, reset, logout, room: newRoom, list: saveList, unlist: dropList, bring: bringPics, return: comeBack, rename, friend, prefs: savePrefs };
+  const all = { feedback: say, oops: (req, env, url, u, b) => oops(req, env, b), name: setName, remember, forget, signup, login, reset, logout, room: newRoom, list: saveList, unlist: dropList, bring: bringPics, return: comeBack, rename, recode, friend, prefs: savePrefs };
   return Object.hasOwn(all, path) ? all[path](req, env, url, user, b) : fail("not_found", 404);
 }
 
@@ -253,6 +253,17 @@ async function rename(req, env, url, u, b) {
   try { await env.DB.prepare("UPDATE users SET login = ?, pass = ? WHERE id = ?").bind(name, await mac(env, "pass", u.salt, b.key), u.id).run(); }
   catch (e) { if (/UNIQUE/i.test(String(e))) return fail("taken", 409); throw e; }
   return json(me({ ...u, login: name }));
+}
+
+// A new recovery code for someone who lost theirs but still knows the password. The old code stops working.
+async function recode(req, env, url, u, b) {
+  if (!u?.login) return fail("account_first", 403);
+  if (!HEX64.test(b.key || "")) return fail("bad_request");
+  if (await limited(req, env, "login-name", 15, u.login)) return fail("slow_down", 429);
+  if (!same(await mac(env, "pass", u.salt, b.key), u.pass)) return fail("wrong_password", 403);
+  const code = recoveryCode();
+  await env.DB.prepare("UPDATE users SET recovery = ? WHERE id = ?").bind(await mac(env, "recovery", u.salt, plainCode(code)), u.id).run();
+  return json({ recovery: code });
 }
 
 // ---- the settings someone's new wheels start with ----

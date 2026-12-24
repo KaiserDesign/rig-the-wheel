@@ -158,9 +158,10 @@ function askRemember(then) {
 function showRecovery(code, then) {
   openDialog(T("Save your recovery code"),
     h("p", {}, T("We never ask for an email, so this code is the only way back in if you forget your password. It is shown once.")),
-    h("p", {}, T("To use it: Log in, then \"Use your recovery code\". You pick a new password there and get a new code. It doesn't work in the password box.")),
+    h("p", { class: "warn" }, T("If you lose this code and forget your password, your account is gone for good, with your lists, friends, groups and past wheels. Nobody can get it back, not even the person who runs this site.")),
     h("div", { class: "code", translate: "no" }, code),
     btn(T("Copy the code"), () => copy(code, T("Recovery code copied."))),
+    h("p", { class: "small muted" }, T("To use it: Log in, then \"Use your recovery code\". You pick a new password there and get a new code. It doesn't work in the password box.")),
     btn(T("I've saved it"), async () => { closeDialog(); await then?.(); }, { class: "main" }));
   stays = true;
 }
@@ -211,7 +212,7 @@ function meDialog() {
     accountDialog(mode, undefined, typed);
   });
   openDialog(me.kind === "account" ? T("Your account") : T("You"),
-    me.kind === "account" && h("p", {}, T("Username: "), h("b", { translate: "no" }, me.login), h("span", { class: "small muted under" }, T("This is what you log in with. It stays the same when you change your name below.")), btn(T("Change username"), renameDialog, { class: "link" })),
+    me.kind === "account" && h("p", {}, T("Username: "), h("b", { translate: "no" }, me.login), h("span", { class: "small muted under" }, T("This is what you log in with. It stays the same when you change your name below.")), h("span", { class: "row" }, btn(T("Change username"), renameDialog, { class: "link" }), btn(T("New recovery code"), recodeDialog, { class: "link" }))),
     me.kind !== "none" && h("div", { class: "row" }, me.kind === "account" && btn(T("Friends"), attempt(friendsDialog)), me.kind === "account" && btn(T("Past wheels"), attempt(pastDialog)), btn(T("Settings for new wheels"), attempt(startDialog))),
     form([field(T("Name shown to others"), { name: "name", maxlength: 24, required: true, value: me.name })], T("Save name"), async (f) => {
       me = await call("name", { name: f.name.value });
@@ -404,6 +405,11 @@ async function friendPage(code) {
   } catch (e) { card(h("h2", {}, T("Can't open that friend link")), h("p", {}, e.message), btn(T("Go to the start page"), goHome, { class: "main" })); }
 }
 
+function recodeDialog() {
+  openDialog(T("New recovery code"), form([h("p", {}, T("Lost your recovery code? Get a new one here while you still know your password. The old code stops working.")),
+    field(T("Password"), { name: "password", type: "password", required: true, autocomplete: "current-password" })], T("Get a new code"),
+    async (f) => showRecovery((await call("recode", { key: await stretch(me.login, f.password.value) })).recovery)));
+}
 function renameDialog() {
   openDialog(T("Change your username"), form([h("p", { class: "muted" }, T("It's what you log in with, and what friends type to find you. Your friends, lists and wheels stay.")),
     field(T("New username"), { name: "login", required: true, maxlength: 24, autocomplete: "username", autocapitalize: "none", spellcheck: "false", value: me.login }), field(T("Password"), { name: "password", type: "password", required: true, autocomplete: "current-password" })], T("Change username"), async (f) => {

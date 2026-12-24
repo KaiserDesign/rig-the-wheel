@@ -552,5 +552,9 @@
  "More about it": "詳しく見る",
  "Example": "見本",
  "Join a wheel": "ルーレットに参加",
- "Close without saving": "保存せずに閉じる"
+ "Close without saving": "保存せずに閉じる",
+ "If you lose this code and forget your password, your account is gone for good, with your lists, friends, groups and past wheels. Nobody can get it back, not even the person who runs this site.": "このコードをなくし、パスワードも忘れると、アカウントは二度と戻りません。リスト、フレンド、グループ、過去のルーレットも失われます。このサイトの運営者を含め、誰にも元に戻せません。",
+ "New recovery code": "新しい復旧コード",
+ "Lost your recovery code? Get a new one here while you still know your password. The old code stops working.": "復旧コードをなくしましたか？パスワードを覚えているうちに、ここで新しいコードを受け取れます。古いコードは使えなくなります。",
+ "Get a new code": "新しいコードを受け取る"
 }

@@ -552,5 +552,9 @@
  "More about it": "Más información",
  "Example": "Ejemplo",
  "Join a wheel": "Unirse a una ruleta",
- "Close without saving": "Cerrar sin guardar"
+ "Close without saving": "Cerrar sin guardar",
+ "If you lose this code and forget your password, your account is gone for good, with your lists, friends, groups and past wheels. Nobody can get it back, not even the person who runs this site.": "Si pierdes este código y olvidas tu contraseña, tu cuenta se pierde para siempre, con tus listas, amigos, grupos y ruletas pasadas. Nadie puede recuperarla, ni siquiera quien lleva este sitio.",
+ "New recovery code": "Nuevo código de recuperación",
+ "Lost your recovery code? Get a new one here while you still know your password. The old code stops working.": "¿Has perdido tu código de recuperación? Consigue uno nuevo aquí mientras aún sepas tu contraseña. El código anterior deja de funcionar.",
+ "Get a new code": "Obtener un código nuevo"
 }

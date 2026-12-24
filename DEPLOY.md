@@ -11,7 +11,7 @@ Run these in this folder. If you're not logged in: `npx wrangler login`.
 3. `npm run deploy`
 4. `npx wrangler secret put SECRET --name rig-the-wheel`, with 32 or more random characters. **Never change it later:** every login and password depends on it. Keep a copy in a password manager. Until it is set, the page opens but nothing works.
 
-**Check after publishing:** `npm run test:rooms -- https://rig-the-wheel.<your-name>.workers.dev` plays whole rooms against the live site. It leaves a few test rooms (gone after 30 days) and uses up that hour's login tries for your address.
+**Check after publishing:** open the site, start a wheel and spin it. Don't run the tests against the live site: they leave dozens of made-up people and wheels there.
 
 **Your side of the feedback page:** make an account on the live site, then, with your username in place of NAME: `npx wrangler d1 execute sway --remote --command "INSERT OR IGNORE INTO owners SELECT id FROM users WHERE login = 'NAME'"`. After that, that account sees every post, can answer, hide and delete, and sees the rough numbers.
 
