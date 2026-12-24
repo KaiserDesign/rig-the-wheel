@@ -1,6 +1,6 @@
 /* The feedback module: layout only. Type, buttons and boxes come from the site.
    Set these on .fb to match it: --fb-accent, --fb-on-accent (written on it), --fb-line, --fb-muted. */
-.fb, .fb-form, .fb-desk, .fb-tools { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; }
+.fb, .fb-form, .fb-desk, .fb-tools, .fb-rest { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; }
 .fb [hidden] { display: none; }
 .fb p { margin: 0; } .fb-small { font-size: 14px; font-weight: 400; color: var(--fb-muted, inherit); }
 .fb-said:empty { display: none; } .fb-words { overflow-wrap: anywhere; }
@@ -13,7 +13,15 @@
 .fb-row, .fb-votes { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; } .fb-row { justify-content: space-between; }
 .fb-answer { border-left: 3px solid var(--fb-accent, #1a6b4a); padding-left: 12px; }
 .fb .fb-vote[aria-pressed=true], .fb .fb-vote[aria-pressed=true]:hover:not(:disabled) { background: var(--fb-accent, #1a6b4a); color: var(--fb-on-accent, #fff); }
-.fb-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 10px; }
+.fb-filters { display: flex; flex-wrap: wrap; gap: 6px; }
 .fb-near { display: grid; gap: 10px; border-left: 3px solid var(--fb-accent, #1a6b4a); padding-left: 12px; } .fb .fb-near .fb-posts > li, .fb-reshape .fb-posts > li { padding: 10px 0; }
-.fb .fb-more { margin-left: 16px; } .fb .fb-more > li { padding: 10px 0; } .fb-reshape summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; width: fit-content; text-decoration: underline; text-underline-offset: 4px; }
+.fb .fb-more { margin-left: 16px; } .fb .fb-more > li { padding: 8px 0; gap: 4px; } .fb-reshape summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; width: fit-content; text-decoration: underline; text-underline-offset: 4px; }
 .fb-reshape button { justify-self: start; } .fb input[type=range] { width: 100%; padding: 0; margin: 8px 0; accent-color: var(--fb-accent, #1a6b4a); }
+/* The admin's side: the posts first, the tools small. */
+.fb .fb-posts > li.fb-kept { gap: 6px; padding: 12px 0; } .fb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; }
+.fb .fb-bar button, .fb .fb-bar select, .fb .fb-filters select, .fb .fb-answering button, .fb .fb-desk .fb-row button { width: auto; max-width: 100%; min-height: 30px; padding: 2px 7px; font-size: 14px; font-weight: 500; box-shadow: none; border-width: 1px; }
+.fb .fb-bar .fb-votes { gap: 4px; margin-right: 4px; } .fb .fb-bar button:not(.fb-vote) { border-color: transparent; background: none; text-decoration: none; } .fb .fb-bar button:not(.fb-vote, .danger), .fb .fb-bar select { color: var(--fb-muted, inherit); } .fb .fb-bar select { border-color: var(--fb-line, #8886); } .fb .fb-bar > .fb-small { margin-right: 6px; } .fb .fb-bar button:not(.fb-vote):hover, .fb .fb-bar button[aria-expanded=true] { color: inherit; text-decoration: underline; text-underline-offset: 4px; }
+.fb-answering { display: flex; gap: 6px; } .fb .fb-answering input { flex: 1; min-width: 0; margin: 0; } .fb-rest { gap: 8px; border-left: 3px solid var(--fb-line, #8886); padding-left: 12px; } .fb .fb-rest > input { max-width: 320px; } .fb-rest .fb-reshape[open] { width: 100%; }
+.fb .fb-away > :not(.fb-small, .fb-words, .fb-bar), .fb .fb-away .fb-bar > :not(.fb-back, [role=status]) { display: none; } .fb .fb-away .fb-words { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .7; }
+@media (pointer: coarse) { .fb .fb-bar button, .fb .fb-bar select { min-height: 38px; } }
+@supports (-webkit-touch-callout: none) { .fb .fb-bar select, .fb .fb-filters select { font-size: 16px; } }      /* an iPhone zooms in on anything smaller */
