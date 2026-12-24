@@ -10,7 +10,7 @@
 //
 // Goes across: a new post becomes an issue; Done, Not planned and Archived close it, moving it back opens it again.
 // A public repository only gets words everyone can already read on the page. A private post's words never leave, in any repository.
-// GitHub keeps older versions of an issue: words that are hidden or deleted later are taken off the issue, but stay in its history there.
+// GitHub keeps older versions of an issue: words that are changed, hidden or deleted later are taken off the issue, but stay in its history there.
 
 const A_RUN = 20, STUCK = 600;      // how many it sends in one go; after how many seconds a claim that never finished may be taken over
 const now = () => Math.floor(Date.now() / 1000);
@@ -26,13 +26,14 @@ export async function github(db, { token, repo, link, labels = ["feedback"], fet
   // A post that got in without a number (through an older copy of the server file) gets one now.
   await db.prepare("INSERT INTO feedback_no (post) SELECT id FROM feedback WHERE id NOT IN (SELECT post FROM feedback_no) ORDER BY ts, rowid").run();
   // Every post with what decides its copy. A post under another one goes wherever that one goes.
-  const rows = (await db.prepare(`SELECT f.id, f.text, f.quiet, f.waiting, k.n, o.n AS over, (f.hidden OR COALESCE(u.hidden, 0)) AS hidden, COALESCE(u.state, f.state) IN ('done', 'declined') OR COALESCE(ud.archived, d.archived, 0) AS closed, g.issue, g.seen
+  const rows = (await db.prepare(`SELECT f.id, f.text, f.quiet, f.waiting, k.n, o.n AS over, (f.hidden OR COALESCE(u.hidden, 0)) AS hidden, COALESCE(u.state, f.state) IN ('done', 'declined') OR COALESCE(ud.archived, d.archived, 0) AS closed, g.issue, g.seen,
+      (SELECT COUNT(*) FROM feedback_versions e WHERE e.post = f.id) AS edits
     FROM feedback f JOIN feedback_no k ON k.post = f.id LEFT JOIN feedback_desk d ON d.post = f.id LEFT JOIN feedback u ON u.id = NULLIF(d.under, '') LEFT JOIN feedback_desk ud ON ud.post = u.id LEFT JOIN feedback_no o ON o.post = u.id
     LEFT JOIN feedback_github g ON g.post = f.id ORDER BY k.n`).all()).results;
   const gone = (await db.prepare("SELECT post, issue FROM feedback_github WHERE issue > 0 AND post NOT IN (SELECT id FROM feedback) LIMIT ?").bind(A_RUN).all()).results;
   let open;      // whether everyone can read the repository; asked only when there may be something to send
   // The words that may go, and a mark that changes when the copy has to. A finished post nobody copied yet stays home.
-  const copy = (p) => { const words = !p.quiet && (!open || (!p.waiting && !p.hidden)); return { words, mark: [p.closed ? 1 : 0, words ? 1 : 0, words ? p.text.length : 0].join() }; };
+  const copy = (p) => { const words = !p.quiet && (!open || (!p.waiting && !p.hidden)); return { words, mark: [p.closed ? 1 : 0, words ? 1 : 0, words ? p.text.length : 0, ...(words && p.edits ? [p.edits] : [])].join() }; };
   if (!rows.some(p => p.issue ? true : !p.closed) && !gone.length) return 0;
   const about = await ask("", "GET"); if (!about.ok) return 0;
   open = (await about.json()).private !== true;

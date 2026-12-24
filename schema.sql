@@ -68,6 +68,11 @@ CREATE TABLE IF NOT EXISTS feedback_no (n INTEGER PRIMARY KEY AUTOINCREMENT, pos
 INSERT INTO feedback_no (post) SELECT id FROM feedback WHERE id NOT IN (SELECT post FROM feedback_no) ORDER BY ts, rowid;
 -- What the admin did, so it can be undone. was and set: the values before and after, as JSON; never anyone's words but the admin's own answers.
 CREATE TABLE IF NOT EXISTS feedback_log (id TEXT PRIMARY KEY, ts INTEGER NOT NULL, post TEXT NOT NULL, n INTEGER, kind TEXT NOT NULL, was TEXT NOT NULL, "set" TEXT NOT NULL, undone INTEGER NOT NULL DEFAULT 0);
+-- What a post said before the admin changed its words, for the admin only. Goes when the post goes.
+CREATE TABLE IF NOT EXISTS feedback_versions (id TEXT PRIMARY KEY, post TEXT NOT NULL, ts INTEGER NOT NULL, text TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS feedback_versions_post ON feedback_versions (post);
+-- The posts the admin wrote to stand for several others.
+CREATE TABLE IF NOT EXISTS feedback_made (post TEXT PRIMARY KEY);
 -- Only for the optional github.js: which issue is a post's copy. Stays empty without it.
 CREATE TABLE IF NOT EXISTS feedback_github (post TEXT PRIMARY KEY, issue INTEGER NOT NULL, seen TEXT NOT NULL, ts INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS owners (user TEXT PRIMARY KEY);      -- who answers feedback; put there by hand (DEPLOY.md)
