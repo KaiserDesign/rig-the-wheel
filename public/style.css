@@ -244,12 +244,16 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; } legend { padding: 0
   .dock { left: 0; right: 0; bottom: 0; display: flex; gap: 10px; padding: 10px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--bg); border-top: var(--edge); }
   .dock button { flex: 1; min-height: 48px; box-shadow: none; } .tallybtn { display: block; }
   .chat { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); width: auto; }
-  .pull { position: sticky; top: 0; z-index: 3; margin-inline: -16px; border-inline: 0; border-radius: 0; } .pull canvas { height: 240px; } .pull figcaption { padding: 7px 16px; }
+  .pull { margin-inline: -16px; border-inline: 0; border-radius: 0; } .pull canvas { height: 200px; } .pull figcaption { padding: 7px 16px; }
 }
 @media (max-width: 520px) {
   #top { gap: 7px; } #top .brand { gap: 7px; font-size: 17px; } #top .brand img { width: 32px; height: 32px; } #top button { padding-inline: 10px; } #top .who .name { max-width: 17vw; } #top .look { width: 38px; padding: 0; }
   .steps li { gap: 8px; padding: 8px; font-size: 16px; } .steps li + li { padding-left: 10px; }
   .odds { font-size: 16px; min-width: 40px; }
+  /* one low line per option: its words get the room, its buttons stay beside it */
+  .room .entries li { gap: 6px; padding: 7px 0; min-height: 60px; } .room .entries .text { flex-basis: 70px; } .room .entries .text b { font-size: 18px; } .room .entries .num { width: 32px; height: 32px; } .room .entries .thumb { width: 44px; height: 44px; }
+  .room .entries button:not(.about, .thumb) { padding: 6px 8px; } .room .entries .vote { min-width: 42px; min-height: 44px; font-size: 16px; } .room .votes { gap: 5px; } .room .sum { min-width: 30px; font-size: 26px; } .room .entries .tagged { display: none; }
+  .dock { padding-block: 8px calc(8px + env(safe-area-inset-bottom)); } .dock button { padding-inline: 8px; font-size: 15px; white-space: nowrap; }
   .head .row > .row { width: 100%; } .head .row > .row button { flex: 1; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }

@@ -22,6 +22,11 @@ try {
   await host.press("Everyone's ready"); await wait(700);
   await guest.press("▲"); await guest.press("Submit my votes"); assert.ok(await host.says("votes in")); assert.ok(await guest.has("Change my votes")); pass("a guest votes and submits, and the host sees it");
   assert.ok(await guest.fits() && await host.fits());
+  // on a phone: the arrows sit side by side, a short option takes one low line (the host's too), and the grid scrolls away
+  const lines = (t) => t.run(`return [...document.querySelectorAll(".entries li")].map(li => { const v = [...li.querySelectorAll(".vote")].map(b => Math.round(b.getBoundingClientRect().top)); return { level: !v.length || Math.max(...v) - Math.min(...v) < 10, tall: li.querySelector(".site") ? 0 : Math.round(li.getBoundingClientRect().height) }; });`);
+  await host.size(375); for (const w of [375, 320]) { await guest.size(w); await wait(200); for (const t of [guest, host]) for (const l of await lines(t)) assert.ok(l.level && l.tall <= 80, `${w}: ${JSON.stringify(l)}`); assert.ok(await guest.fits() && await host.fits()); }
+  await guest.run(`scrollTo(0, document.body.scrollHeight); return 1;`); await wait(200); assert.ok(await guest.run(`return document.querySelector(".pull").getBoundingClientRect().bottom < innerHeight && getComputedStyle(document.querySelector(".pull")).position !== "sticky";`)); await guest.run(`scrollTo(0, 0); return 1;`);
+  await guest.size(390); await host.size(1200); pass("voting on a phone: arrows side by side, low lines, and the grid scrolls away");
 
   await host.press("Everyone's ready"); await wait(700);
   assert.ok(!await guest.has("Spin")  || await guest.run(`return button("Spin").disabled;`)); await host.press("Spin"); await wait(8500);

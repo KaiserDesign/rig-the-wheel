@@ -1,4 +1,4 @@
-// The feedback module, server side. It stands on its own: it knows nothing about the site it is in.
+// The feedback module, version 2.1, server side (updating: UPDATE.md). It stands on its own: it knows nothing about the site it is in.
 // The site says who is there and lends its database; INSTALL.md shows how, and example/server.mjs does it.
 //
 //   feedback(host, body)   answers the page: the list without a body, an action with one. Returns a Response.
@@ -18,18 +18,26 @@
 // Whatever the admin changes is kept in a log, and can be undone as long as nothing newer changed the same thing. Deleting can't.
 // A post under another one (put there by the admin, or added by its writer) lends it all its votes, and keeps its own count.
 // The admin can change anyone's words. Everyone sees that it happened; what it said before is kept, for the admin only.
+// Tags, statuses, limits and what is switched off: settings.js. The server follows them, not only the page.
+// A hub the admin allowed sends its key along in the body, and is then the admin here, for the feedback and nothing else.
 
-export const STATES = ["unreviewed", "interested", "planned", "doing", "done", "declined"], TAGS = ["idea", "problem", "review", "general"];
-const TEXT = 600, ADMIN_TEXT = 2000, TOPIC = 40, GROUPED = 50, SHOWN = 200, DAY = 86400, LOGGED = 500, POSTS_A_DAY = 10, SECONDS_BETWEEN = 60, VOTES_A_DAY = 200;
+import { STANDARD, change, settingsOf } from "./settings.js";
+
+export const VERSION = "2.1";
+const ANSWER = 600, ADMIN_TEXT = 2000, TOPIC = 40, GROUPED = 50, SHOWN = 200, DAY = 86400, LOGGED = 500, VOTES_A_DAY = 200;
 
 const now = () => Math.floor(Date.now() / 1000);
 const newId = () => [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, "0")).join("");
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff", ...headers } });
-const fail = (error, status = 400) => json({ error }, status);
+const fail = (error, status = 400, more = {}) => json({ error, ...more }, status);
 // One line of text, without control characters or ones that hide or turn around what follows.
-const clean = (s, max = TEXT) => String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, " ").replace(/\s+/g, " ").trim().slice(0, max).trim();
-// Any of the tags, kept as one line of words; none means general.
-const tagsOf = (list) => TAGS.filter(t => Array.isArray(list) && list.includes(t)).join(" ") || "general";
+const clean = (s, max = ANSWER) => String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, " ").replace(/\s+/g, " ").trim().slice(0, max).trim();
+// Any of the tags, kept as one line of words; none means general, if that is on. had: what the post has already, which may be off by now.
+const tagsOf = (set, list, had = "") => set.tags.filter(t => (t.on || had.split(" ").includes(t.id)) && Array.isArray(list) && list.includes(t.id)).map(t => t.id).join(" ") || (set.tags.some(t => t.id === "general" && t.on) ? "general" : "");
+const sha = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, "0")).join("");
+// A hub's address: only its start, and only a secure one, except on someone's own computer.
+const hubAt = (s) => { try { const u = new URL(String(s)); return u.protocol === "https:" || (u.protocol === "http:" && ["127.0.0.1", "localhost"].includes(u.hostname)) ? u.origin : ""; } catch { return ""; } };
+const movedTo = async (db) => (await db.prepare("SELECT value FROM feedback_settings WHERE name = 'moved'").first("value")) || "";
 
 const COUNTS = ["up", "down", "guestUp", "guestDown"].map((name, i) => `COALESCE(SUM(v.v ${i % 2 ? "<" : ">"} 0 AND v.guest = ${i > 1 ? 1 : 0}), 0) AS ${name}`).join(", ") + ", MAX(-1, MIN(1, COALESCE(SUM(CASE WHEN v.user = ?1 THEN v.v END), 0))) AS my";
 // Every vote, with those on what lies under a post counted for that post.
@@ -38,14 +46,17 @@ const votesOn = (where = "1") => `WITH votes AS (SELECT COALESCE(NULLIF(d.under,
 const POST = `f.id, f.tags, f.text, f.quiet, f.waiting, f.hidden, f.guest, f.state, f.reply, f.ts, f.user = ?1 AS mine, k.n,
   (SELECT e.text FROM feedback_versions e WHERE e.post = f.id ORDER BY e.rowid LIMIT 1) <> f.text AS edited, EXISTS (SELECT 1 FROM feedback_made m WHERE m.post = f.id) AS made`, OPEN = "f.hidden = 0 AND f.quiet = 0 AND f.waiting = 0";
 
-async function board({ db, me, more, logins }) {
-  const admin = !!me?.admin, id = me?.id || "", all = admin ? 1 : 0;
+async function board({ db, me, more, logins, set }) {
+  const admin = !!me?.admin, id = me?.id || "", all = admin ? 1 : 0, moved = await movedTo(db);
+  if (moved && !admin) return json({ posts: [], account: !!me?.account, settings: set, moved });
+  const rank = !set.votes ? "NULL" : `COALESCE(SUM(CASE WHEN v.guest = 0${set.down ? "" : " AND v.v > 0"} THEN v.v END), 0)`;      // votes that are switched off don't order the list either
+  const counted = (p) => (set.votes ? (set.down ? p : { ...p, down: 0, guestDown: 0 }) : { ...p, up: 0, down: 0, guestUp: 0, guestDown: 0 });
   // Its writer isn't told that a post was hidden or archived, only the admin is.
-  const tidy = ({ hidden, guest, archived, topic, under, ...p }) => ({ ...p, tags: p.tags.split(" "), quiet: !!p.quiet, waiting: !!p.waiting, mine: !!p.mine, pinned: !!p.pinned, edited: !!p.edited, made: !!p.made, ...(admin ? { hidden: !!hidden, guest: !!guest, archived: !!archived, topic } : {}) });
+  const tidy = ({ hidden, guest, archived, topic, under, ...p }) => ({ ...counted(p), tags: p.tags.split(" ").filter(Boolean), quiet: !!p.quiet, waiting: !!p.waiting, mine: !!p.mine, pinned: !!p.pinned, edited: !!p.edited, made: !!p.made, ...(admin ? { hidden: !!hidden, guest: !!guest, archived: !!archived, topic } : {}) });
   const rows = (await db.prepare(`${votesOn()} SELECT ${POST}, COALESCE(d.pinned, 0) AS pinned, COALESCE(d.archived, 0) AS archived, COALESCE(d.topic, '') AS topic, ${COUNTS}
     FROM feedback f LEFT JOIN feedback_no k ON k.post = f.id LEFT JOIN feedback_desk d ON d.post = f.id LEFT JOIN votes v ON v.post = f.id
     WHERE COALESCE(d.under, '') = '' AND (?2 OR (${OPEN} AND COALESCE(d.archived, 0) = 0) OR f.user = ?1)
-    GROUP BY f.id ORDER BY f.waiting DESC, pinned DESC, COALESCE(SUM(CASE WHEN v.guest = 0 THEN v.v END), 0) DESC, f.ts DESC LIMIT ?3`).bind(id, all, admin ? 5000 : SHOWN).all()).results;
+    GROUP BY f.id ORDER BY f.waiting DESC, pinned DESC, ${rank} DESC, f.ts DESC LIMIT ?3`).bind(id, all, admin ? 5000 : SHOWN).all()).results;
   const posts = rows.map(p => ({ ...tidy(p), more: [] })), at = new Map(posts.map(p => [p.id, p]));
   const below = (await db.prepare(`SELECT ${POST}, d.under, d.topic, ${COUNTS} FROM feedback f LEFT JOIN feedback_no k ON k.post = f.id JOIN feedback_desk d ON d.post = f.id LEFT JOIN feedback_votes v ON v.post = f.id
     WHERE d.under <> '' AND (?2 OR (${OPEN}) OR f.user = ?1) GROUP BY f.id ORDER BY f.ts LIMIT 5000`).bind(id, all).all()).results;
@@ -62,8 +73,10 @@ async function board({ db, me, more, logins }) {
     const kept = await db.prepare("SELECT d.under, COUNT(*) AS n FROM feedback f JOIN feedback_desk d ON d.post = f.id JOIN feedback_made m ON m.post = d.under WHERE f.quiet = 1 AND f.user <> ? GROUP BY d.under").bind(id).all();
     for (const { under, n } of kept.results) if (at.has(under)) at.get(under).kept = n;
   }
-  return json({ posts, account: !!me?.account, ...(logins === false ? { logins } : {}), ...(admin ? { admin, log: await history(db), ...(more ? await more() : {}) } : {}) });
+  return json({ posts, account: !!me?.account, settings: set, ...(logins === false ? { logins } : {}), ...(admin ? { admin, moved, standard: STANDARD, hubs: await hubs(db), log: await history(db), ...(more ? await more() : {}) } : {}) });
 }
+
+const hubs = async (db) => (await db.prepare("SELECT substr(hash, 1, 16) AS id, hub, ts FROM feedback_keys ORDER BY ts").all()).results;
 
 // Counted and added in one statement, so many requests at once can't all slip in under the limit.
 async function within(db, who, max, seconds) {
@@ -96,6 +109,11 @@ const edits = (db, id) => db.prepare("SELECT COUNT(*) AS n FROM feedback_version
 const stands = (p, set) => !!p && Object.keys(set).every(k => p[k] === set[k]);       // nothing newer touched the same things
 // How each kind is undone: the statements, or nothing if it has changed since.
 const UNDO = {
+  async settings(db, p, { was, set }) {
+    const now = await settingsOf(db), same = Object.keys(set).every(k => JSON.stringify(now[k]) === JSON.stringify(set[k]));
+    const { settings } = same ? change(now, was) : {};      // through the same rules, so a tag that was added is off again, not gone
+    return settings && [keep(db, "settings", JSON.stringify(settings))];
+  },
   mark: async (db, p, { was, set }) => stands(p, set) && put(db, { ...p, ...was }),
   async merge(db, p, { was, set: { moved = [], n, ...set } }) {
     if (!stands(p, set) || (was.under && !listed(await find(db, was.under)))) return;
@@ -132,23 +150,28 @@ const erase = (db, id, log = true) => [
   db.prepare("DELETE FROM feedback WHERE id = ?").bind(id),
 ];
 
+const keep = (db, name, value) => db.prepare("INSERT INTO feedback_settings (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value").bind(name, value);
+
 const ACTS = {
   async post(host, b) {
-    const { db, me } = host, text = clean(b.text), quiet = b.quiet === true, guest = !me?.account;
+    const { db, me, set } = host, text = clean(b.text, set.longest + 1), quiet = b.quiet === true, guest = !me?.account;
     if (!text) return fail("empty");
+    if (text.length > set.longest) return fail("too_long", 400, { most: set.longest });
+    if (quiet && !set.private) return fail("no_private");      // refused, never made public instead
     const over = b.to ? await find(db, b.to) : null;          // "Send mine under this"
     if (b.to && !listed(over)) return fail("not_found", 404);
     await db.prepare("DELETE FROM feedback_hits WHERE ts < ?").bind(now() - DAY).run();
-    if (!await within(db, "wait " + whose(host), 1, SECONDS_BETWEEN)) return fail("too_soon", 429);
-    if (!await within(db, "post " + whose(host), POSTS_A_DAY, DAY)) return fail("day_full", 429);
-    const who = me || await host.guest(), id = newId(), waiting = guest && !quiet;
+    if (!await within(db, "wait " + whose(host), 1, set.wait)) return fail("too_soon", 429);
+    if (!await within(db, "post " + whose(host), set.aDay, DAY)) return fail("day_full", 429);
+    const who = me || await host.guest(), id = newId(), waiting = guest && !quiet && set.guestsWait;
     if (!who) return fail("slow_down", 429);
-    await db.batch([db.prepare("INSERT INTO feedback (id, user, guest, tags, text, quiet, waiting, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(id, who.id, guest ? 1 : 0, tagsOf(b.tags), text, quiet ? 1 : 0, waiting ? 1 : 0, now()), number(db), ...(over ? [place(db, id, { under: over.id })] : [])]);
+    await db.batch([db.prepare("INSERT INTO feedback (id, user, guest, tags, text, quiet, waiting, state, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(id, who.id, guest ? 1 : 0, tagsOf(set, b.tags), text, quiet ? 1 : 0, waiting ? 1 : 0, set.start, now()), number(db), ...(over ? [place(db, id, { under: over.id })] : [])]);
     return json({ id, waiting }, 201, who.headers);
   },
   async vote(host, b) {
     const { db, me } = host, p = await find(db, b.id);
     if (!listed(p)) return fail("not_found", 404);
+    if (!host.set.votes || (b.v === -1 && !host.set.down)) return fail("no_votes");
     if (p.user === me?.id) return fail("own_post");
     if (!await within(db, "vote " + whose(host), VOTES_A_DAY, DAY)) return fail("slow_down", 429);
     const who = me || await host.guest();
@@ -167,12 +190,12 @@ const ACTS = {
     return json({ ok: true });
   },
   // The admin's side: where it stands, its tags, an answer, whether others see it, and optionally pinned, archived and a topic. Showing a guest's post is what lets it in.
-  async mark({ db, me }, b) {
+  async mark({ db, me, set }, b) {
     const p = me?.admin ? await find(db, b.id) : null;
     if (!p) return fail("not_found", 404);
-    if (!STATES.includes(b.state)) return fail("bad_request");
+    if (!set.states.some(s => s.id === b.state && (s.on || s.id === p.state))) return fail("bad_request");
     const { pinned = p.pinned, archived = p.archived, topic = p.topic } = b;
-    const next = { state: b.state, tags: tagsOf(b.tags), reply: clean(b.reply), hidden: b.hidden === true && !p.waiting ? 1 : 0, waiting: b.hidden === true && p.waiting ? 1 : 0, pinned: pinned ? 1 : 0, archived: archived ? 1 : 0, topic: clean(topic).slice(0, TOPIC).trim() };
+    const next = { state: b.state, tags: tagsOf(set, b.tags, p.tags), reply: clean(b.reply), hidden: b.hidden === true && !p.waiting ? 1 : 0, waiting: b.hidden === true && p.waiting ? 1 : 0, pinned: pinned ? 1 : 0, archived: archived ? 1 : 0, topic: clean(topic).slice(0, TOPIC).trim() };
     const changed = Object.keys(next).filter(k => next[k] !== p[k]), only = (from) => Object.fromEntries(changed.map(k => [k, from[k]]));
     if (!changed.length) return json({ ok: true });
     const { line, write } = note(db, p, "mark", only(p), only(next));
@@ -204,7 +227,7 @@ const ACTS = {
     return json({ ok: true });
   },
   // The admin writes one entry that stands for several posts. They go under it as they are, with their votes.
-  async group({ db, me }, b) {
+  async group({ db, me, set }, b) {
     if (!me?.admin) return fail("not_found", 404);
     const ids = Array.isArray(b.ids) ? [...new Set(b.ids.map(String))] : [], text = clean(b.text, ADMIN_TEXT + 1), id = newId();
     if (!text) return fail("empty");
@@ -219,7 +242,7 @@ const ACTS = {
     }
     const { write } = note(db, { id }, "group", { from }, { from: posts.map(p => p.n) });
     await db.batch([
-      db.prepare("INSERT INTO feedback (id, user, guest, tags, text, ts) VALUES (?, ?, 0, ?, ?, ?)").bind(id, me.id, tagsOf(b.tags), text, now()),
+      db.prepare("INSERT INTO feedback (id, user, guest, tags, text, state, ts) VALUES (?, ?, 0, ?, ?, ?, ?)").bind(id, me.id, tagsOf(set, b.tags), text, set.start, now()),
       number(db),
       db.prepare("INSERT INTO feedback_made (post) VALUES (?)").bind(id),
       ...posts.flatMap(p => [db.prepare("UPDATE feedback_desk SET under = ? WHERE under = ?").bind(id, p.id), place(db, p.id, { topic: p.topic, under: id })]),
@@ -243,6 +266,46 @@ const ACTS = {
       place(db, id, { archived: p.archived, topic: p.topic }), ...note(db, p, "split", {}, { id, at: head.length, rest: rest.length, before, after, length: piece.length, edits: n, state: p.state, reply: "" }).write]);
     return json({ id });
   },
+  // The admin changes settings: only those that are sent. They come back as saved, so a new tag has its id.
+  async settings({ db, me, set }, b) {
+    if (!me?.admin) return fail("not_found", 404);
+    const { settings, why } = change(set, b.settings);
+    if (why) return fail("bad_settings", 400, { why });
+    const changed = Object.keys(settings).filter(k => JSON.stringify(settings[k]) !== JSON.stringify(set[k])), only = (from) => Object.fromEntries(changed.map(k => [k, from[k]]));
+    if (changed.length) await db.batch([keep(db, "settings", JSON.stringify(settings)), ...note(db, { id: "", n: null }, "settings", only(set), only(settings)).write]);
+    return json({ settings });
+  },
+  // Which version answers here. Anyone may ask: a hub does, before it has a key.
+  hello: async () => json({ module: VERSION }),
+  // The admin lets a hub in. The hub made the key and only sends its scrambled form, so the key itself never comes through the browser.
+  async allow({ db, me, hub }, b) {
+    const at = hubAt(b.hub);
+    if (!me?.admin || hub) return fail("not_found", 404);
+    if (!at || !/^[0-9a-f]{64}$/.test(b.hash)) return fail("bad_request");
+    await db.prepare("INSERT OR REPLACE INTO feedback_keys (hash, hub, user, ts) VALUES (?, ?, ?, ?)").bind(b.hash, at, me.id, now()).run();
+    return json({ ok: true });
+  },
+  // Takes a key back: the hub its own, the admin any.
+  async unkey({ db, me, hub }, b) {
+    if (!me?.admin) return fail("not_found", 404);
+    await db.prepare("DELETE FROM feedback_keys WHERE substr(hash, 1, 16) = ?").bind(hub ? hub.id : String(b.id || "")).run();
+    return json({ ok: true });
+  },
+  // Everything, for moving to a hub. Without the scrambled addresses, the keys and the GitHub list.
+  async export({ db, me, set }) {
+    if (!me?.admin) return fail("not_found", 404);
+    const out = {}; for (const t of ["feedback", "feedback_votes", "feedback_desk", "feedback_no", "feedback_log", "feedback_versions", "feedback_made"]) out[t] = (await db.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all()).results;
+    // The highest number ever given, so a deleted post's number isn't used again. Not every database lets us read it; then the highest one still here has to do.
+    const last = await db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'feedback_no'").first("seq").catch(() => null);
+    return json({ module: VERSION, admin: me.id, settings: set, tables: out, last: last || 0 });
+  },
+  // Closes this copy and says where it went, or opens it again. Nothing in it changes.
+  async moved({ db, me, hub }, b) {
+    if (!me?.admin) return fail("not_found", 404);
+    if (b.to && (!hub || hubAt(b.to) !== hub.at)) return fail("bad_request");      // only a hub, and only to itself
+    await keep(db, "moved", b.to ? new URL(b.to).href : "").run();
+    return json({ ok: true });
+  },
   // Takes back one line of the log.
   async undo({ db, me }, b) {
     const l = me?.admin ? await db.prepare('SELECT id, post, kind, was, "set" FROM feedback_log WHERE id = ? AND undone = 0').bind(String(b.id || "")).first() : null;
@@ -255,8 +318,18 @@ const ACTS = {
 };
 
 export async function feedback(host, body) {
+  const { db } = host;
+  if (body?.key !== undefined) {
+    const k = await db.prepare("SELECT hash, hub, user FROM feedback_keys WHERE hash = ?").bind(await sha(String(body.key))).first();
+    if (!k) return fail("bad_key", 403);
+    host = { ...host, me: { id: k.user, account: true, admin: true }, hub: { id: k.hash.slice(0, 16), at: k.hub } };
+    if (body.do === "list") body = undefined;
+  }
+  host = { ...host, set: await settingsOf(db) };
   if (body === undefined) return board(host);
-  return body && Object.hasOwn(ACTS, body.do) ? ACTS[body.do](host, body) : fail("not_found", 404);
+  if (!body || !Object.hasOwn(ACTS, body.do)) return fail("not_found", 404);
+  if (!["hello", "moved", "unkey", "export"].includes(body.do) && await movedTo(db)) return fail("moved", 409);      // two copies that both change would never agree again
+  return ACTS[body.do](host, body);
 }
 
 // A vote the account already had wins, and nobody keeps a vote on what is now their own post.
@@ -266,6 +339,7 @@ export const claim = (db, from, to) => [
   db.prepare("DELETE FROM feedback_votes WHERE (user = ?1 AND ?1 <> ?2) OR (user = ?2 AND post IN (SELECT id FROM feedback WHERE user = ?2))").bind(from, to),
 ];
 export const forget = (db, id) => [
+  db.prepare("DELETE FROM feedback_keys WHERE user = ?").bind(id),
   db.prepare("UPDATE feedback_desk SET under = '' WHERE under IN (SELECT id FROM feedback WHERE user = ?)").bind(id),
   ...["desk", "no", "log", "versions", "made"].map(t => db.prepare(`DELETE FROM feedback_${t} WHERE post IN (SELECT id FROM feedback WHERE user = ?)`).bind(id)),
   db.prepare("DELETE FROM feedback_votes WHERE user = ?1 OR post IN (SELECT id FROM feedback WHERE user = ?1)").bind(id),

@@ -73,6 +73,10 @@ CREATE TABLE IF NOT EXISTS feedback_versions (id TEXT PRIMARY KEY, post TEXT NOT
 CREATE INDEX IF NOT EXISTS feedback_versions_post ON feedback_versions (post);
 -- The posts the admin wrote to stand for several others.
 CREATE TABLE IF NOT EXISTS feedback_made (post TEXT PRIMARY KEY);
+-- The settings as JSON (src/settings.js), and where the feedback went if it moved to a hub.
+CREATE TABLE IF NOT EXISTS feedback_settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+-- The hubs the admin let in: a scrambled form of each one's key, its address, and which admin allowed it.
+CREATE TABLE IF NOT EXISTS feedback_keys (hash TEXT PRIMARY KEY, hub TEXT NOT NULL, user TEXT NOT NULL, ts INTEGER NOT NULL);
 -- Only for the optional github.js: which issue is a post's copy. Stays empty without it.
 CREATE TABLE IF NOT EXISTS feedback_github (post TEXT PRIMARY KEY, issue INTEGER NOT NULL, seen TEXT NOT NULL, ts INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS owners (user TEXT PRIMARY KEY);      -- who answers feedback; put there by hand (DEPLOY.md)
