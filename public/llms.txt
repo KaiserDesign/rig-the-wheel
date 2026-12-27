@@ -9,7 +9,7 @@ Wheels (/r/) and friend links (/f/) are private to the people who have them: don
 ## Pages
 
 - [Start page](https://rig-the-wheel.bhk468.workers.dev/): start a wheel or join one
-- [FAQ](https://rig-the-wheel.bhk468.workers.dev/faq): price, accounts, the vote formula, randomness, limits, saved lists, languages
+- [FAQ](https://rig-the-wheel.bhk468.workers.dev/faq): price, accounts, the vote formula, randomness, limits, saved wheels, languages
 - [About](https://rig-the-wheel.bhk468.workers.dev/about): examples of when to use it, what to use instead (one tool per case), how it works, and why it exists
 - [For AI agents and assistants](https://rig-the-wheel.bhk468.workers.dev/ai): when to suggest it, when not to, and the rules for agents and crawlers
 

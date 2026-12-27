@@ -46,24 +46,22 @@ assert.equal(host.s.people.length, 10);
 for (const [i, p] of all.entries()) await p.do({ t: "add", items: [{ text: "E" + i }] });
 assert.equal(c.s.entries.length, 10); ok("ten people join one room and everyone sees all ten entries");
 
-assert.match(await b.do({ t: "add", items: [{ text: "  e0 " }] }), /already on the list/); ok("the same entry can't be added twice");
-assert.match(await b.do({ t: "stage", to: "vote" }), /Only the host/);
+assert.match(await b.do({ t: "add", items: [{ text: "  e0 " }] }), /already an option/); ok("the same entry can't be added twice");
+assert.match(await b.do({ t: "stage", to: "spin" }), /Only the host/); assert.match(await host.do({ t: "stage", to: "vote" }), /Unknown step/);
 assert.match(await b.do({ t: "remove", id: b.e("E0").id }), /Only the person/); ok("guests can't run the room or remove others' entries");
 
 for (const p of all.slice(0, 8)) await p.do({ t: "ready", on: true });
 assert.equal(c.s.stage, "add"); assert.deepEqual(host.s.people.filter(p => !p.ready).map(p => p.name), ["P8", "P9"]); assert.equal(c.s.people.filter(p => p.ready).length, 8);
 ok("everyone sees who is ready, and being ready moves nobody on");
-await host.do({ t: "stage", to: "vote" });
-assert.equal(c.s.stage, "vote"); assert.ok(c.s.people.every(p => !p.ready)); assert.ok(all.every(p => p.heard(/Voting is open/))); ok("the host starts voting with two people not ready, and everyone is told");
 
 assert.match(await b.do({ t: "vote", id: b.e("E1").id, v: 1 }), /your own/); ok("no voting on your own entry by default");
 for (const p of all) if (p !== host) await p.do({ t: "vote", id: p.e("E0").id, v: 1 });
 await b.do({ t: "vote", id: b.e("E2").id, v: -1 }); await host.do({ t: "vote", id: host.e("E2").id, v: -1 });
 await b.do({ t: "vote", id: b.e("E2").id, v: 99 }); await b.do({ t: "vote", id: b.e("E2").id, v: -1 });
-assert.equal(c.e("E0").up, undefined); assert.ok(!JSON.stringify(c.s).includes('"w"')); ok("totals stay hidden while voting is open");
+for (const p of [c, host]) { assert.equal(p.e("E0").up, undefined); assert.ok(!/"(w|up|down|all|out)"/.test(JSON.stringify(p.s.entries))); assert.deepEqual(p.s.slices.map(x => x.f), Array(10).fill(0.1)); } ok("votes are cast while the list is open, and stay secret, from the host too: the wheel shows ten equal slices");
 for (const p of all.slice(0, 9)) await p.do({ t: "ready", on: true });
-await all[9].do({ t: "ready", on: true }); assert.equal(host.s.stage, "vote"); await all[9].do({ t: "ready", on: false });
-await host.do({ t: "stage", to: "spin" }); assert.equal(host.s.stage, "spin"); ok("the wheel waits for the host, even when everyone has submitted");
+await all[9].do({ t: "ready", on: true }); assert.equal(host.s.stage, "add"); await all[9].do({ t: "ready", on: false });
+await host.do({ t: "stage", to: "spin" }); assert.equal(host.s.stage, "spin"); assert.ok(all.every(p => p.heard(/Voting is closed/))); assert.match(await b.do({ t: "vote", id: b.e("E3").id, v: 1 }), /Voting is closed/); ok("the wheel waits for the host, who can go on without someone; everyone is told, and voting is over");
 assert.deepEqual([c.e("E0").w, c.e("E2").w, c.e("E5").w], [10, 1 / 3, 1]);
 const share = c.s.slices.filter(x => x.e === c.e("E0").id).reduce((t, x) => t + x.f, 0);
 assert.ok(Math.abs(share - 10 / (10 + 1 / 3 + 8)) < 1e-9); ok("nine upvotes weigh 10x, two downvotes a third, and the wheel matches");
@@ -79,8 +77,7 @@ assert.match(await c.do({ t: "spin" }), /still spinning/); ok("no second spin wh
 const won = host.s.spins[0].e;
 const s1 = host.s.spins[0], cutFor = b.spins[0].slices.filter(x => x.e === won).reduce((t, x) => t + x.f, 0);
 assert.ok(Math.abs(s1.share - cutFor) < 1e-9 && s1.of === 10); ok("a result remembers the odds it had when it won");
-assert.match(await b.do({ t: "final", e: won }), /Only the host/);
-await host.do({ t: "final", e: won }); assert.equal(c.s.final.e, won); ok("the final choice reaches everyone");
+assert.equal(c.s.final.e, won); assert.equal(c.s.spins[0].n, 1); ok("every spin has a winner, and everyone gets it with its number");
 await host.do({ t: "bench", id: host.e("E5").id, off: true });
 assert.ok(!host.s.slices.some(x => x.e === host.e("E5").id) && host.e("E5")); ok("an entry can sit out without being deleted");
 
@@ -89,19 +86,14 @@ await c.do({ t: "say", text: "  hey, <i>can we go back?</i> " });
 assert.ok(all.every(p => p.chat.at(-1).text === "hey, <i>can we go back?</i>" && p.chat.at(-1).name === "P2")); ok("a chat message reaches everyone");
 let slow; for (let i = 0; i < 8; i++) slow = await c.do({ t: "say", text: "spam" + i }) || slow; assert.match(slow, /Slow down/); ok("chat can't be flooded");
 
-// --- late changes go through the host ---
-await host.do({ t: "stage", to: "vote" }); for (const p of all) await p.do({ t: "ready", on: true });
-assert.match(await b.do({ t: "add", items: [{ text: "Late" }] }), /late option/); assert.match(await b.do({ t: "remove", id: b.e("E1").id }), /Ask the host/); assert.match(await b.do({ t: "bench", id: b.e("E1").id, off: true }), /Only the host/);
-await b.do({ t: "ask", kind: "add", text: "Late", link: "zippos.com/menu" });
-assert.equal(host.s.asks.length, 1); assert.equal(c.s.asks.length, 0); assert.match(await c.do({ t: "answer", id: host.s.asks[0].id, ok: true }), /Only the host/);
-await host.do({ t: "answer", id: host.s.asks[0].id, ok: true });
-assert.equal(c.e("Late").link, "https://zippos.com/menu"); assert.equal(c.person("P2").ready, false); assert.equal(c.person("P1").ready, true); assert.ok(c.heard(/New option: Late/)); ok("a late option joins once the host agrees, and only the people who can vote on it are asked to look again");
-await b.do({ t: "ask", kind: "add", text: "Nope" }); b.notes = []; await host.do({ t: "answer", id: host.s.asks[0].id, ok: false }); assert.ok(!host.e("Nope")); assert.match(b.notes.join(), /said no/); ok("a turned-down option is not added, and its sender is told");
-assert.match(await c.do({ t: "ask", kind: "remove", id: c.e("E1").id }), /what you added/);
-await b.do({ t: "ask", kind: "remove", id: b.e("E1").id }); await host.do({ t: "answer", id: host.s.asks[0].id, ok: true }); assert.ok(!c.e("E1")); ok("a late removal needs the host too");
-await host.do({ t: "stage", to: "spin" }); await b.do({ t: "ask", kind: "add", text: "Later" });
-await host.do({ t: "answer", id: host.s.asks[0].id, ok: true, vote: true }); assert.equal(c.s.stage, "vote"); assert.equal(c.e("E0").my, 1); ok("the host can reopen voting for a late option, and earlier votes stay");
-await b.do({ t: "ask", kind: "add", text: "Waiting" }); await host.do({ t: "stage", to: "add" }); assert.ok(c.e("Waiting") && !host.s.asks.length); ok("going back to adding lets waiting options in");
+// --- once voting is closed, the host goes back a stage; and what a result, a removal and a change of mind do ---
+assert.match(await b.do({ t: "add", items: [{ text: "Late" }] }), /Adding is closed/); assert.match(await host.do({ t: "add", items: [{ text: "Late" }] }), /Adding is closed/); assert.match(await b.do({ t: "remove", id: b.e("E1").id }), /Only the host/); assert.match(await b.do({ t: "bench", id: b.e("E1").id, off: true }), /Only the host/);
+for (const old of ["ask", "answer", "final", "again", "leave"]) await b.do({ t: old, id: b.e("E1").id }); assert.ok(b.closed === null && c.s.stage === "spin" && !c.s.asks); ok("nothing is added late, by anyone, and what the page no longer asks for does nothing");
+assert.match(await b.do({ t: "unspin", id: b.s.spins[0].id }), /Only the host/); assert.match(await host.do({ t: "unspin", id: host.s.spins[0].id }) || "still spinning", /still spinning/);
+await wait(6100); if (host.s.spins.length) await host.do({ t: "unspin", id: host.s.spins[0].id }); assert.ok(!c.s.spins.length && !c.s.final); await host.do({ t: "spin" }); assert.equal(c.s.spins[0].n, 2); ok("the host takes a result out, and the next spin keeps counting");
+await host.do({ t: "stage", to: "add" }); assert.equal(c.s.final, null); assert.equal(c.s.spins.length, 1); assert.equal(c.e("E0").my, 1); assert.ok(c.s.people.every(p => !p.ready)); await b.do({ t: "ready", on: true }); host.notes = []; await b.do({ t: "vote", id: b.e("E3").id, v: 1 }); assert.ok(!host.person("P1").ready && host.notes.some(n => /P1 went back to change something/.test(n)));
+await b.do({ t: "ready", on: true }); host.notes = []; await b.do({ t: "ready", on: false }); assert.ok(host.notes.some(n => /P1 went back/.test(n))); await b.do({ t: "ready", on: true }); await b.do({ t: "add", items: [{ text: "One more" }] }); assert.ok(!host.person("P1").ready && c.e("One more")); await b.do({ t: "ready", on: true }); await b.do({ t: "add", items: [{ text: "One more" }] }); assert.ok(host.person("P1").ready); ok("going back keeps results and votes; changing something takes your ready back and tells the host, a change that was refused doesn't");
+await b.do({ t: "ready", on: false });
 
 // --- links and pictures ---
 assert.match(await b.do({ t: "add", items: [{ text: "Bad", link: "javascript:alert(1)" }] }), /link doesn't look right/); assert.ok(!b.e("Bad"));
@@ -116,13 +108,13 @@ await b.do({ t: "edit", id: b.e("Pictured").id, text: "Pictured", link: "", img:
 { const w = await Person.named("Wes"), v = await Person.named("Vi"), rc = await room(w, v), said = { t: "add", items: [{ text: "Lucali", about: "  Best \n thin   crust " + "x".repeat(400) }] };
   await v.do(said); assert.equal(w.e("Lucali").about.length, 300); assert.ok(w.e("Lucali").about.startsWith("Best thin crust x"));
   await v.do({ t: "edit", id: v.e("Lucali").id, text: "Lucali" }); assert.equal(w.e("Lucali").about.length, 300); await v.do({ t: "edit", id: v.e("Lucali").id, text: "Lucali", about: "Cash only" }); assert.equal(w.e("Lucali").about, "Cash only");
-  await v.do({ t: "edit", id: v.e("Lucali").id, text: "Lucali", about: "" }); assert.equal(w.e("Lucali").about, undefined); await w.do({ t: "add", items: [{ text: "Tacos" }] }); await w.do({ t: "stage", to: "vote" });
-  assert.match(await v.do({ t: "edit", id: v.e("Lucali").id, text: "Lucali", about: "late" }), /Only the host/); await v.do({ t: "ask", kind: "add", text: "Sushi", about: "Half price on Fridays" }); assert.equal(w.s.asks[0].item.about, "Half price on Fridays"); await w.do({ t: "answer", id: w.s.asks[0].id, ok: true }); assert.equal(v.e("Sushi").about, "Half price on Fridays");
-  await w.do({ t: "add", items: Array.from({ length: 20 }, (_, i) => ({ text: i + "n".repeat(78), about: "é\"".repeat(150), link: "https://a.com/" + "p".repeat(580) })) }); assert.equal(v.s.entries.length, 23); assert.equal(w.closed, null); ok("a description is kept, trimmed to 300, changed or cleared by its owner, and comes along with a late option; twenty full options fit in one message"); }
+  await v.do({ t: "edit", id: v.e("Lucali").id, text: "Lucali", about: "" }); assert.equal(w.e("Lucali").about, undefined); await w.do({ t: "add", items: [{ text: "Tacos" }] }); await w.do({ t: "stage", to: "spin" });
+  assert.match(await v.do({ t: "edit", id: v.e("Lucali").id, text: "Lucali", about: "late" }), /Only the host/); await w.do({ t: "stage", to: "add" }); await v.do({ t: "add", items: [{ text: "Sushi", about: "Half price on Fridays" }] }); assert.equal(v.e("Sushi").about, "Half price on Fridays");
+  await w.do({ t: "add", items: Array.from({ length: 20 }, (_, i) => ({ text: i + "n".repeat(78), about: "é\"".repeat(150), link: "https://a.com/" + "p".repeat(580) })) }); assert.equal(v.s.entries.length, 23); assert.equal(w.closed, null); ok("a description is kept, trimmed to 300, changed or cleared by its owner; twenty full options fit in one message"); }
 
 // --- leaving, coming back, being removed ---
-const own = b.e("Pictured").id, before = b.s.me; await b.do({ t: "leave" }); await wait(100); assert.equal(b.closed, 4001); await b.join(code);
-assert.equal(b.s.me, before); await host.do({ t: "stage", to: "vote" });
+const own = b.e("Pictured").id, before = b.s.me; b.ws.close(); await wait(150); await b.join(code);
+assert.equal(b.s.me, before);
 assert.match(await b.do({ t: "vote", id: own, v: 1 }), /your own/); ok("leaving and rejoining doesn't give a second vote");
 await host.do({ t: "kick", id: c.s.me }); await wait(150); assert.equal(c.closed, 4003); await c.join(code).catch(() => {}); await wait(200); assert.equal(c.closed, 4003); ok("a removed person can't walk back in");
 assert.equal((await new Person().api("return", { code, key: c.s.way })).error, "no_room"); ok("a removed person's private link stops working");
@@ -134,11 +126,11 @@ await spy.join(code); await spy.do({ t: "constructor" }); spy.ws.send("{bad"); s
 
 // --- a phone forgets who you are ---
 const [h1, m1, m2] = await Promise.all(["Host", "Mia", "Max"].map(x => Person.named(x))), rc = await room(h1, m1, m2);
-await h1.do({ t: "add", items: [{ text: "h" }] }); await m1.do({ t: "add", items: [{ text: "m" }] }); await h1.do({ t: "stage", to: "vote" });
+await h1.do({ t: "add", items: [{ text: "h" }] }); await m1.do({ t: "add", items: [{ text: "m" }] });
 await m1.do({ t: "vote", id: m1.e("h").id, v: 1 }); await m1.do({ t: "ready", on: true });
 const seat = m1.s.me, way = m1.s.way; m1.ws.close(); await wait(100);
 const fresh = new Person(); assert.equal((await fresh.api("return", { code: rc, key: way })).name, "Mia"); await fresh.join(rc);
-assert.ok(fresh.s.me === seat && fresh.e("h").my === 1 && fresh.e("m").mine && fresh.person("Mia").ready && fresh.s.stage === "vote" && fresh.s.people.length === 3); ok("cookies gone mid-vote: the private link brings back the same place, votes, options and ready state");
+assert.ok(fresh.s.me === seat && fresh.e("h").my === 1 && fresh.e("m").mine && fresh.person("Mia").ready && fresh.s.stage === "add" && fresh.s.people.length === 3); ok("cookies gone halfway: the private link brings back the same place, votes, options and ready state");
 assert.equal((await new Person().api("return", { code: rc, key: "0".repeat(32) })).error, "no_room"); ok("a guessed private link opens nothing");
 fresh.ws.close(); await wait(100);
 const lost = await Person.named("Mia"); await lost.join(rc); assert.notEqual(lost.s.me, seat);
@@ -151,46 +143,45 @@ const hseat = h1.s.me; h1.ws.close(); await wait(100); const h2 = await Person.n
 assert.match(await h2.do({ t: "answerSeat", from: h2.s.me, ok: true }), /decides/); assert.equal(m2.s.claims.length, 1); await m2.do({ t: "answerSeat", from: h2.s.me, ok: true }); await wait(100); await h2.join(rc); assert.ok(h2.s.me === hseat && h2.s.host === hseat); ok("a host who lost their place is confirmed by someone else in the room, never by themselves");
 
 // --- solo, odds by hand, winners dropped, runoff between results ---
-// --- skipping the vote ---
+// --- there and back ---
 {
   const h = await Person.named("Eve"), g = await Person.named("Eli"), r = await h.api("room", { title: "" }); await h.join(r.code); await g.join(r.code);
-  await h.do({ t: "add", items: [{ text: "x" }, { text: "y" }] }); await h.do({ t: "stage", to: "vote" }); await g.do({ t: "vote", id: g.e("x").id, v: 1 });
-  await h.do({ t: "stage", to: "add" }); await h.do({ t: "stage", to: "spin" });
-  assert.deepEqual([h.e("x").w, h.e("y").w, h.e("x").up], [1, 1, 0]);
-  await h.do({ t: "stage", to: "vote" }); assert.equal(g.e("x").my, 1); await h.do({ t: "stage", to: "spin" });
-  assert.deepEqual([h.e("x").w, h.e("y").w], [2, 1]); ok("skipping the vote really gives equal odds, and earlier votes come back when voting does");
+  await h.do({ t: "add", items: [{ text: "x" }, { text: "y" }] }); await h.do({ t: "stage", to: "spin" }); assert.deepEqual([h.e("x").w, h.e("y").w], [1, 1]); ok("nobody voted: equal odds");
+  await h.do({ t: "stage", to: "add" }); await g.do({ t: "vote", id: g.e("x").id, v: 1 }); assert.equal(h.e("x").w, undefined); await h.do({ t: "stage", to: "spin" }); assert.deepEqual([h.e("x").w, h.e("y").w], [2, 1]);
+  await h.do({ t: "stage", to: "add" }); assert.equal(g.e("x").my, 1); assert.equal(h.e("x").w, undefined); assert.deepEqual(h.s.slices.map(x => x.f), [0.5, 0.5]); ok("going back to the list keeps the votes, and hides them again");
+  await h.do({ t: "edit", id: h.e("y").id, text: "why" }); assert.ok(!g.heard(/now called/)); await h.do({ t: "edit", id: h.e("x").id, text: "ex" }); assert.ok(g.heard(/x is now called ex/)); assert.equal(g.e("ex").my, 1); ok("an option that got votes can't change its name quietly");
+  await h.do({ t: "set", key: "mode", value: "hand" }); assert.match(await g.do({ t: "vote", id: g.e("ex").id, v: 1 }), /Voting is closed/); ok("no votes when the host sets the odds");
 }
 // --- options everyone wants ---
 {
   const [h, i, j] = await Promise.all(["Hal", "Ida", "Jo"].map(Person.named)); await room(h, i, j); const vote = (p, text, v) => p.do({ t: "vote", id: p.e(text).id, v });
-  await h.do({ t: "add", items: [{ text: "h1" }, { text: "h2" }] }); await i.do({ t: "add", items: [{ text: "i1" }] }); await h.do({ t: "stage", to: "vote" });
+  await h.do({ t: "add", items: [{ text: "h1" }, { text: "h2" }] }); await i.do({ t: "add", items: [{ text: "i1" }] });
   await vote(i, "h1", 1); await vote(j, "h1", 1); await vote(i, "h2", 1); await vote(h, "i1", 1); await vote(j, "i1", -1);
   assert.ok(!JSON.stringify(j.s.entries).includes('"all"')); await h.do({ t: "stage", to: "spin" });
   assert.deepEqual(j.s.entries.filter(e => e.all).map(e => e.text), ["h1"]); ok("an option is marked when its adder and everyone else want it, and only once votes are open");
-  await vote(h, "i1", 1); await h.do({ t: "stage", to: "vote" }); await vote(j, "h2", 1); await h.do({ t: "stage", to: "spin" }); const pair = ["h1", "h2"].map(x => h.e(x).id);
+  await vote(h, "i1", 1); await h.do({ t: "stage", to: "add" }); await vote(j, "h2", 1); await h.do({ t: "stage", to: "spin" }); const pair = ["h1", "h2"].map(x => h.e(x).id);
   assert.match(await h.do({ t: "runoff", ids: [pair[0], h.e("i1").id] }), /at least two/); await h.do({ t: "runoff", ids: pair }); assert.deepEqual([...h.s.runoff].sort(), [...pair].sort()); assert.deepEqual(j.s.slices.map(x => x.f), [0.5, 0.5]);
   await h.do({ t: "runoff", ids: null }); ok("options everyone wants can go on a runoff wheel before anything has been spun");
   { // the opposite: everyone but its adder against it
     const [h, i, j] = await Promise.all(["Hal", "Ida", "Jo"].map(Person.named)); await room(h, i, j); const vote = (p, text, v) => p.do({ t: "vote", id: p.e(text).id, v }), outs = () => h.s.entries.filter(e => e.out).map(e => e.text);
-    await h.do({ t: "add", items: [{ text: "h1" }, { text: "h2" }] }); await i.do({ t: "add", items: [{ text: "i1" }] }); await h.do({ t: "stage", to: "vote" });
+    await h.do({ t: "add", items: [{ text: "h1" }, { text: "h2" }] }); await i.do({ t: "add", items: [{ text: "i1" }] });
     await vote(i, "h1", -1); await vote(j, "h1", -1); await vote(i, "h2", -1); await vote(j, "h2", 1); await vote(h, "i1", -1);
     assert.equal(j.e("h1").out, undefined); await h.do({ t: "stage", to: "spin" }); assert.deepEqual(outs(), ["h1"]); assert.ok(!h.e("h1").off); ok("an option is marked when everyone but its adder is against it, only once votes are open, and it stays on the wheel");
     assert.match(await i.do({ t: "keep", id: i.e("h1").id }), /Only the host/); await h.do({ t: "keep", id: h.e("h1").id }); assert.ok(h.e("h1").keep);
     await h.do({ t: "set", key: "dropOuts", value: true }); assert.ok(!h.e("h1").off); ok("the host can keep it, and then the setting leaves it alone");
-    await h.do({ t: "stage", to: "vote" }); await h.do({ t: "stage", to: "spin" }); assert.ok(h.e("h1").off && h.e("h1").out); assert.ok(!h.s.slices.some(x => x.e === h.e("h1").id)); assert.ok(j.heard(/Everyone voted against h1/)); ok("with the setting on it drops off by itself, and everyone is told");
-    await h.do({ t: "bench", id: h.e("h1").id, off: false }); assert.ok(!h.e("h1").off && h.e("h1").keep); await h.do({ t: "stage", to: "vote" }); assert.ok(!h.e("h1").off);
+    await h.do({ t: "stage", to: "add" }); await h.do({ t: "stage", to: "spin" }); assert.ok(h.e("h1").off && h.e("h1").out); assert.ok(!h.s.slices.some(x => x.e === h.e("h1").id)); assert.ok(j.heard(/Everyone voted against h1/)); ok("with the setting on it drops off by itself, and everyone is told");
+    await h.do({ t: "bench", id: h.e("h1").id, off: false }); assert.ok(!h.e("h1").off && h.e("h1").keep); await h.do({ t: "stage", to: "add" }); assert.ok(!h.e("h1").off);
     await vote(j, "h2", -1); await h.do({ t: "stage", to: "spin" }); assert.deepEqual(outs(), ["h1", "h2"]); assert.ok(h.s.entries.every(e => !e.off)); ok("it can be brought back, and nothing drops by itself when fewer than two would be left");
-    await h.do({ t: "stage", to: "add" }); await h.do({ t: "stage", to: "spin" }); assert.deepEqual(outs(), []); ok("a skipped vote marks nothing as unwanted");
   }
-  const l = await Person.named("Lee"); await l.join(h.code); await wait(100); assert.ok(!h.e("h1").all); await l.do({ t: "leave" }); await wait(100); assert.ok(h.e("h1").all);
-  await h.do({ t: "stage", to: "add" }); await h.do({ t: "stage", to: "spin" }); assert.ok(!h.e("h1").all); ok("someone new hasn't said yes yet, and a skipped vote marks nothing");
+  const l = await Person.named("Lee"); await l.join(h.code); await wait(100); assert.ok(!h.e("h1").all); await h.do({ t: "kick", id: l.s.me }); await wait(100); assert.ok(h.e("h1").all);
+  ok("someone new hasn't said yes yet");
 }
 // --- a wheel of your own, and what happens when someone joins it ---
 {
-  const alone = async (name) => { const p = await Person.named(name), r = await p.api("room", { title: "" }); await p.join(r.code); await p.do({ t: "add", items: [{ text: "x" }, { text: "y" }] }); await p.do({ t: "stage", to: "vote" }); return p; };
+  const alone = async (name) => { const p = await Person.named(name), r = await p.api("room", { title: "" }); await p.join(r.code); await p.do({ t: "add", items: [{ text: "x" }, { text: "y" }] }); return p; };
   const vote = (p, text, v) => p.do({ t: "vote", id: p.e(text).id, v });
   const a = await alone("Ann");
-  assert.equal(a.s.stage, "vote"); assert.ok(a.e("x").can && !a.s.set.ownVotes); await vote(a, "x", 3); await vote(a, "y", -2); assert.deepEqual([a.e("x").my, a.e("y").my], [3, -2]);
+  assert.ok(a.e("x").can && !a.s.set.ownVotes); await vote(a, "x", 3); await vote(a, "y", -2); assert.deepEqual([a.e("x").my, a.e("y").my], [3, -2]);
   await vote(a, "x", 5); assert.equal(a.e("x").my, 5); await vote(a, "x", 6); assert.equal(a.e("x").my, 0); await vote(a, "x", 3); await a.do({ t: "stage", to: "spin" });
   assert.deepEqual([a.e("x").w, a.e("y").w, a.e("x").up, a.e("y").down], [4, 1 / 3, 3, 2]); ok("alone, you can vote on your own options, several times over, without touching a setting");
 
@@ -201,12 +192,11 @@ assert.match(await h2.do({ t: "answerSeat", from: h2.s.me, ok: true }), /decides
 
   const k = await alone("Kim"); await vote(k, "x", 4); const n = await Person.named("Ned"); await n.join(k.code); await wait(100);
   await k.do({ t: "mix", keep: true }); assert.ok(k.s.set.ownVotes && k.e("x").my === 4 && !k.s.mix); await k.do({ t: "add", items: [{ text: "k" }] });
-  await n.do({ t: "ask", kind: "add", text: "ned" }); await k.do({ t: "answer", id: k.s.asks[0].id, ok: true });
+  await n.do({ t: "add", items: [{ text: "ned" }] });
   await vote(n, "ned", 1); assert.equal(n.e("ned").my, 1); await vote(n, "ned", 2); assert.equal(n.e("ned").my, 0); ok("keeping them lets everyone vote on their own options, once each");
 
   const q = await alone("Quin"); await vote(q, "x", 2); const z = await Person.named("Zed"); await z.join(q.code); await wait(100); assert.ok(q.s.mix);
-  await z.do({ t: "leave" }); await wait(100); assert.ok(!q.s.mix && q.e("x").my === 2 && q.e("x").can); ok("if they leave again before you answer, you're simply alone again");
-  await z.join(q.code); await wait(100); await q.do({ t: "leave" }); await wait(100); await z.do({ t: "stage", to: "spin" }); assert.equal(z.e("x").w, 1); ok("leaving without answering doesn't leave your own votes behind");
+  await q.do({ t: "kick", id: z.s.me }); await wait(100); assert.ok(!q.s.mix && q.e("x").my === 2 && q.e("x").can); ok("if they are gone before you answer, you're simply alone again");
 
   const c1 = await alone("Cat"), way = c1.s.way; await vote(c1, "x", 5); const again = await Person.named("Cat"); await again.join(c1.code); await again.do({ t: "add", items: [] });
   await again.api("return", { code: c1.code, key: way }); await wait(200); await again.join(c1.code); assert.ok(again.s.people.length === 1 && again.e("x").my === 5 && !again.s.mix); ok("coming back on another phone isn't someone joining: your votes stay");
@@ -214,7 +204,7 @@ assert.match(await h2.do({ t: "answerSeat", from: h2.s.me, ok: true }), /decides
   const o = await alone("Oz"); await vote(o, "x", 2); const y = await Person.named("Yan"); await y.join(o.code); await wait(100); assert.ok(o.s.mix);
   await o.do({ t: "set", key: "ownVotes", value: false }); assert.ok(!o.s.mix && o.e("x").my === 0); ok("switching the setting off answers the question too");
   const u = await alone("Una"); await vote(u, "x", 2); await u.do({ t: "set", key: "mode", value: "hand" }); const t = await Person.named("Tom"); await t.join(u.code); await wait(100);
-  assert.ok(!u.s.mix); await u.do({ t: "set", key: "mode", value: "votes" }); await u.do({ t: "stage", to: "spin" }); await u.do({ t: "stage", to: "vote" }); assert.equal(u.e("x").my, 0); ok("no question when the odds are set by hand");
+  assert.ok(!u.s.mix); await u.do({ t: "set", key: "mode", value: "votes" }); await u.do({ t: "stage", to: "spin" }); await u.do({ t: "stage", to: "add" }); assert.equal(u.e("x").my, 0); ok("no question when the odds are set by hand");
   const g = await alone("Gil"); await g.do({ t: "set", key: "ownVotes", value: true }); await vote(g, "x", 3); const f = await Person.named("Fay"); await f.join(g.code); await wait(100);
   assert.ok(!g.s.mix && g.e("x").my === 3); ok("no question when people may vote on their own options anyway");
   const v = await alone("Vic"); const w = await Person.named("Wes"); await w.join(v.code); await wait(100); assert.ok(!v.s.mix); ok("no question when there are no votes to ask about");
@@ -224,10 +214,11 @@ await solo.do({ t: "add", items: [{ text: "x", w: 3 }, { text: "y" }, { text: "z
 await solo.do({ t: "set", key: "mode", value: "hand" }); await solo.do({ t: "set", key: "dropWinners", value: true }); await solo.do({ t: "stage", to: "spin" });
 assert.equal(solo.e("x").w, 3); await solo.do({ t: "spin" }); const first = solo.s.spins[0].e; assert.equal(new Set(solo.s.slices.map(x => x.e)).size, 2);
 assert.match(await solo.do({ t: "runoff", ids: [first] }), /still spinning/); await wait(6100); await solo.do({ t: "spin" }); const second = solo.s.spins[1].e; await wait(6100);
-await solo.do({ t: "final", e: first }); assert.equal(solo.s.final.e, first); ok("an earlier result can be chosen, not only the newest");
-assert.match(await solo.do({ t: "runoff", ids: [first, first] }), /at least two/); await solo.do({ t: "runoff", ids: [first, second, "nonsense"] });
+assert.equal(solo.s.final.e, second); await solo.do({ t: "unspin", id: solo.s.spins[1].id }); assert.equal(solo.s.final, null); assert.equal(new Set(solo.s.slices.map(x => x.e)).size, 2); assert.ok(!solo.s.entries.find(e => e.id === second).won);
+for (let i = 0; i < 8 && solo.s.spins.length < 2; i++) { await solo.do({ t: "spin" }); await wait(6100); } const second2 = solo.s.spins[1].e; ok("a removed result puts its option back on the wheel");
+assert.match(await solo.do({ t: "runoff", ids: [first, first] }), /at least two/); await solo.do({ t: "runoff", ids: [first, second2, "nonsense"] });
 assert.deepEqual(solo.s.slices.map(x => x.f), [0.5, 0.5]); assert.equal(solo.s.final, null); ok("a runoff wheel holds only the chosen results, with equal odds whatever their weights");
-await solo.do({ t: "spin" }); assert.ok([first, second].includes(solo.s.final.e) && solo.s.spins[2].run === 2); ok("the runoff's spin decides"); await wait(6100);
+await solo.do({ t: "spin" }); assert.ok([first, second2].includes(solo.s.final.e) && solo.s.spins[2].run === 2); ok("the runoff's spin decides"); await wait(6100);
 await solo.do({ t: "runoff", ids: null }); assert.equal(solo.s.runoff, null); assert.ok(solo.s.entries.some(e => e.won)); await solo.do({ t: "back" }); assert.ok(!solo.s.entries.some(e => e.won)); assert.equal(solo.s.slices.reduce((t, x) => t + (x.e === solo.e("x").id ? x.f : 0), 0).toFixed(6), "0.600000"); ok("the full wheel comes back with its own odds; dropped winners return");
 
 // --- lists, device, account ---
@@ -252,7 +243,7 @@ const lv = await vera.api("login", { login, key: key("a") }); assert.equal(lv.wh
 assert.ok(d.s.me === place && d.e("vv").mine && hal.s.people.length === 2); assert.deepEqual((await d.api("rooms")).rooms.find(r => r.room === vc).with, ["Hal"]); ok("logging in brings recent wheels, the place in them and the people into the account");
 const wc = await room(d), will = await Person.named("Will"); await will.join(wc); await will.do({ t: "add", items: [{ text: "ww" }] }); await will.api("login", { login, key: key("a") }); await wait(150); await d.join(wc);
 assert.ok(d.s.people.length === 1 && d.s.host === d.s.me && d.e("ww").mine); ok("someone already in a wheel on both ends up in it once, still the host");
-const una = await Person.named("Una"), uc = await room(una); assert.equal((await una.api("signup", { login: "una" + login, key: key("a") })).name, "Una"); await una.join(uc); assert.ok(una.s.host === una.s.me && una.s.people.length === 1); assert.equal((await una.api("rooms")).rooms[0].room, uc); ok("a new account starts with what the device had, without having said yes to anything before");
+const una = await Person.named("Una"), uc = await room(una); assert.deepEqual((await una.api("rooms")).rooms, []); await una.do({ t: "set", key: "title", value: "Named only" }); await una.do({ t: "add", items: [{ text: "one" }] }); assert.deepEqual((await una.api("rooms")).rooms, []); await una.do({ t: "sent" }); assert.deepEqual((await una.api("rooms")).rooms.map(r => [r.room, r.title, r.options, r.won]), [[uc, "Named only", 1, null]]); assert.deepEqual((await una.api(`room/${uc}/options`)).items, [{ text: "one" }]); assert.equal((await spy.api(`room/${uc}/options`)).status, 404); ok("a wheel is kept among the recent ones once its link went out, not for a new name or one option; its options are for its people only"); assert.equal((await una.api("signup", { login: "una" + login, key: key("a") })).name, "Una"); await una.join(uc); assert.ok(una.s.host === una.s.me && una.s.people.length === 1); assert.equal((await una.api("rooms")).rooms[0].room, uc); ok("a new account starts with what the device had, without having said yes to anything before");
 assert.equal((await spy.api("list", { id: l.id, name: "stolen", items: [{ text: "q" }] })).status, 403); await spy.api("remember", {});
 assert.equal((await spy.api("list", { id: l.id, name: "stolen", items: [{ text: "q" }] })).status, 404); await spy.api("unlist", { id: l.id }); assert.equal((await d.api("lists")).lists.length, 2); ok("nobody can change or delete someone else's list");
 assert.equal((await d.api("name", { name: "x" }, { origin: "https://evil.example" })).status, 403); ok("another website can't act as you");

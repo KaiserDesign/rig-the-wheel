@@ -91,9 +91,9 @@ async function api(req, env, url) {
     if (path === "me") return getMe(env, url, user);
     if (path === "lists") return json({ lists: user ? await lists(env, user.id) : [] });
     if (path === "rooms") {
-      const r = user ? await env.DB.prepare("SELECT room, title, ts FROM visits WHERE user = ? AND ts > ? ORDER BY ts DESC LIMIT 12").bind(user.id, now() - 30 * DAY).all() : { results: [] };
-      const seen = await Promise.all(r.results.map(v => roomOf(env, v.room).glimpse(user.id).catch(() => null)));
-      return json({ rooms: r.results.map((v, i) => ({ ...v, ...seen[i] })).filter((v, i) => seen[i]) });
+      const r = user ? await env.DB.prepare("SELECT room, title, ts FROM visits WHERE user = ? AND ts > ? ORDER BY ts DESC LIMIT 30").bind(user.id, now() - 30 * DAY).all() : { results: [] };
+      const seen = await Promise.all(r.results.map(v => roomOf(env, v.room).glimpse(user.id).catch(() => null)));      // null: gone, not theirs, or empty
+      return json({ rooms: r.results.map((v, i) => ({ ...v, ...seen[i] })).filter((v, i) => seen[i]).slice(0, 12) });
     }
     if (path === "feedback") return say(req, env, url, user);
     if (path === "friends") return people(env, user);
@@ -103,6 +103,8 @@ async function api(req, env, url) {
     if (path.startsWith("friend/")) return linkOwner(req, env, user, path.slice(7));
     const p = path.match(/^(?:room\/([a-z2-9]{8})\/)?pic\/([0-9a-f]{32})$/);
     if (p) return showPic(!user ? null : p[1] ? await roomOf(env, p[1]).getPic(user.id, p[2]) : user.login ? await shelfOf(env, user.id).get(p[2]) : null);
+    const o = path.match(/^room\/([a-z2-9]{8})\/options$/), had = o && user && await roomOf(env, o[1]).options(user.id);
+    if (o) return had ? json(had) : fail("no_room", 404);
     const m = path.match(/^room\/([^/]+)(\/ws)?$/);
     if (m) {
       if (!ROOM.test(m[1])) return fail("no_room", 404);
@@ -297,7 +299,7 @@ async function lists(env, user) {
 
 async function saveList(req, env, url, u, b) {
   if (!u || kindOf(u) === "guest") return fail("remember_first", 403);
-  const name = clean(b.name, MAX.listName) || "Untitled list", seen = new Set(), items = [], pics = [];
+  const name = clean(b.name, MAX.listName) || "Untitled wheel", seen = new Set(), items = [], pics = [];
   for (const it of Array.isArray(b.items) ? b.items : []) {
     const text = clean(it?.text, MAX.text), key = text.toLocaleLowerCase(), w = Number(it?.w);
     if (!text || seen.has(key) || items.length >= MAX.items) continue;

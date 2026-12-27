@@ -6,6 +6,9 @@
 //   plural(3, "list")           its key is "{0} list|{0} lists"; the translation has "one|many", or an object for languages with more forms
 //   say`${name} is hosting`     for the server: the English text, with what the page needs to translate it
 export const LANGS = { en: "English", es: "Español", fr: "Français", pt: "Português (Brasil)", ja: "日本語" };
+// The ones that can be chosen. The rest are greyed out while the wheel changes every few days; they come back, brought up to date, once it settles.
+// To bring them back: export const ON = Object.keys(LANGS), and npm test says which sentences each one lacks.
+export const ON = ["en"];
 export let lang = "en";
 let words = {};
 
@@ -28,7 +31,7 @@ export const listOf = (names) => new Intl.ListFormat(lang === "en" ? "en-GB" : l
 export async function loadWords() {
   let want = null;
   try { want = localStorage.getItem("lang"); } catch {}
-  if (!Object.hasOwn(LANGS, want ?? "")) want = (navigator.languages || []).map(l => l.slice(0, 2).toLowerCase()).find(l => Object.hasOwn(LANGS, l)) || "en";
+  if (!ON.includes(want)) want = (navigator.languages || []).map(l => l.slice(0, 2).toLowerCase()).find(l => ON.includes(l)) || "en";
   if (want !== "en") try { words = await fetch(`/lang/${want}.json`).then(r => r.json()); lang = want; } catch { words = {}; }
   document.documentElement.lang = lang === "pt" ? "pt-BR" : lang;
 }

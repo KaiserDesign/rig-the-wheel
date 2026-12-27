@@ -1,4 +1,4 @@
-// The chat: a box under "Here" on a computer, and behind its button on a phone, through the real page in a hidden browser.
+// The chat: a box under "Who's here" on a computer, and behind its button on a phone, through the real page in a hidden browser.
 // Usage: node tests/chat.test.js http://127.0.0.1:8795   (SHOTS=folder also saves pictures of each step)
 import assert from "node:assert/strict";
 import { Tab, errors, finish, pass, wait } from "./browser.js";
@@ -6,7 +6,7 @@ import { Tab, errors, finish, pass, wait } from "./browser.js";
 try {
   const [host, guest, small] = await Promise.all([Tab.at("chathost", 1280), Tab.at("chatguest", 390), Tab.at("chatsmall", 900)]);
   for (const [t, name] of [[host, "Hana"], [guest, "Gus"], [small, "Sam"]]) { await t.go("/"); await t.post("name", { name }); }
-  const code = (await host.post("room", { title: "Dinner" })).code; await Promise.all([host, guest, small].map(t => t.go("/r/" + code))); await host.until("Start voting");
+  const code = (await host.post("room", { title: "Dinner" })).code; await Promise.all([host, guest, small].map(t => t.go("/r/" + code))); await host.until("Who's here"); await guest.until("Ready to spin"); await small.until("Ready to spin");
   for (const x of ["Tacos", "Pizza", "Ramen"]) await host.add(x);
   const chat = (t) => t.run(`return seen(document.querySelector(".chat"));`), button = (t) => t.run(`return seen(document.querySelector(".chatbtn"));`), top = (t) => t.run("scrollTo(0, 0); return 1;").then(() => wait(300));
   const under = (t) => t.run(`const c = document.querySelector(".chat").getBoundingClientRect(), h = document.querySelector(".side").getBoundingClientRect(); return c.top >= h.bottom && c.top - h.bottom < 60 && Math.abs(c.left - h.left) < 2 && Math.abs(c.right - h.right) < 2 && c.height <= 520;`);
@@ -26,7 +26,7 @@ try {
 
   await host.run(`document.querySelector(".chat input").value = "half a thought"; return 1;`); await host.size(800); assert.ok(!await chat(host) && await button(host)); await host.press("Chat"); assert.ok(await chat(host) && await low(host)); await host.run(`document.querySelector(".chat .bar button").click(); return 1;`); await wait(200); assert.ok(!await chat(host) && await button(host));
   await host.size(1280); assert.ok(await chat(host) && await under(host)); assert.equal(await host.run(`return document.querySelector(".chat input").value;`), "half a thought"); pass("a window made narrower and wider again swaps the two, and keeps what you were typing");
-  await host.press("Start voting"); await guest.run(`document.querySelector(".chat .bar button").click(); return 1;`); await guest.press("Submit my votes"); await small.press("Submit my votes"); await host.press("Everyone's ready"); await wait(600); assert.ok(await under(host)); await host.run(`document.querySelector(".chat").scrollIntoView({ block: "end" }); document.querySelector(".look").click(); return 1;`); await wait(300); await host.shot("box-wheel"); await top(host); await host.shot("box-wheel-top"); await small.run(`document.querySelector(".chat").scrollIntoView({ block: "end" }); return 1;`); await wait(200); await small.shot("box-small"); pass("it stays under Here at every step");
+  await guest.run(`document.querySelector(".chat .bar button").click(); return 1;`); await guest.press("Ready to spin"); await small.press("Ready to spin"); await host.press("Ready to spin"); await wait(600); assert.ok(await under(host)); await host.run(`document.querySelector(".chat").scrollIntoView({ block: "end" }); document.querySelector(".look").click(); return 1;`); await wait(300); await host.shot("box-wheel"); await top(host); await host.shot("box-wheel-top"); await small.run(`document.querySelector(".chat").scrollIntoView({ block: "end" }); return 1;`); await wait(200); await small.shot("box-small"); pass("it stays under Who's here at every step");
   await host.go("/"); assert.ok(await host.run(`return !document.querySelector(".chat, .dock");`)); pass("leaving the wheel takes the chat with it");
   assert.deepEqual(errors, []); pass("no errors on any page");
 } catch (e) { console.error("FAILED:", e.stack.split("\n").slice(0, 4).join("\n"), errors.length ? "\nOn the page: " + errors.join("\n") : ""); process.exitCode = 1; }

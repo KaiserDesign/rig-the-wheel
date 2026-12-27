@@ -20,8 +20,9 @@ try {
     await t.size(390);
   }
   pass("each link opens its page, and the pages fit 320, 390 and 1280 wide");
-  await t.go("/"); await t.run(`localStorage.setItem("lang", "fr"); return 1;`); await t.go("/"); assert.ok(await t.says("Confidentialité et conditions")); await t.run(`localStorage.setItem("lang", "en"); return 1;`); pass("the links follow the page's language");
+  await t.go("/"); await t.run(`localStorage.setItem("lang", "fr"); return 1;`); await t.go("/"); assert.ok(await t.says("Privacy and terms") && await t.has("Start a wheel")); await t.run(`localStorage.setItem("lang", "en"); return 1;`); pass("a language that is switched off leaves the page in English");
   await t.post("name", { name: "Ana" }); await t.go("/"); await t.press("Start a wheel"); await wait(800);
-  assert.equal(await t.run(`return document.getElementById("foot").checkVisibility();`), false); await t.run("document.querySelector('.brand').click(); return 1;"); await wait(600); assert.equal(await t.run(`return document.getElementById("foot").checkVisibility();`), true); pass("hidden on a wheel, back on the start page");
+  for (const w of [390, 1280]) { await t.size(w); assert.ok(await t.run(`scrollTo(0, 99999); await new Promise(r => setTimeout(r, 200)); const f = document.getElementById("foot"), last = f.lastElementChild.getBoundingClientRect(), dock = document.querySelector(".dock").getBoundingClientRect(); return f.checkVisibility() && last.bottom <= innerHeight && (!dock.width || last.bottom <= dock.top || last.right <= dock.left);`), "on a wheel, " + w); }
+  for (const [path, w] of [["/", 1280], ["/feedback", 390], ["/privacy", 390], ["/", 390]]) { await t.size(w); await t.go(path); assert.ok(await t.run(`const b = document.getElementById("foot").getBoundingClientRect().bottom + scrollY; return b >= innerHeight - 1 && Math.abs(b - document.documentElement.scrollHeight) < 2;`), path); } pass("the links are at the bottom of every page, on a wheel too, and never under the buttons");
   assert.deepEqual(errors, []); pass("no errors on any page");
 } catch (e) { console.error("FAILED:", e.message, errors); process.exitCode = 1; } finally { await finish(); }

@@ -30,8 +30,8 @@ try {
   await host.add("The Cheesecake Factory"); await host.add("Spirited Away and Totoro"); await guest.press("Edit"); assert.equal(await guest.run(`return document.querySelector("dialog [name=about]").value;`), long);
   await write(guest, "about", "Best thin crust in town."); await submit(guest); assert.ok(await host.says("Best thin crust in town.") && !await host.says("cash only")); pass("whoever added it can change it");
 
-  await guest.press("I'm ready"); await host.press("Everyone's ready"); await wait(500); assert.ok(await guest.says("Best thin crust")); assert.ok(await guest.fits()); await guest.shot("about-voting"); await host.shot("about-voting-wide"); for (const t of [guest, host]) assert.deepEqual(await apart(t), []); pass("it's there while voting");
-  await guest.press("▲"); await guest.press("Submit my votes"); await host.press("Everyone's ready"); await wait(700);
+  await guest.press("▲"); assert.ok(await guest.says("Best thin crust")); assert.ok(await guest.fits()); await guest.shot("about-voting"); await host.shot("about-voting-wide"); for (const t of [guest, host]) assert.deepEqual(await apart(t), []); pass("it's there while voting");
+  await guest.press("Ready to spin"); await host.press("Ready to spin"); await wait(700);
   const wheel = await host.run(`return [...document.querySelectorAll(".wheel .slice text")].map(t => { const g = t.closest(".wheel").querySelector("svg"), b = t.getBBox(); return { lines: [...t.querySelectorAll("tspan")].map(s => s.textContent), long: b.width }; });`);
   assert.ok(wheel.some(w => w.lines.join("|") === "The Cheesecake|Factory"), JSON.stringify(wheel)); assert.ok(wheel.every(w => w.long < 80)); assert.ok(!wheel.some(w => /thin crust/.test(w.lines.join(" ")))); await host.shot("about-wheel"); await guest.shot("about-wheel-phone"); for (const t of [guest, host]) assert.deepEqual(await apart(t), []); pass("the wheel shows long names on two lines, and never a description");
   assert.deepEqual(errors, []); pass("no errors on any page");

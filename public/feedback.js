@@ -93,7 +93,7 @@ const send = h("button", { class: "fb-send main" }), quiet = h("input", { type: 
 const tell = () => {
   left.textContent = `${box.maxLength - box.value.length} characters left`;
   send.textContent = quiet.checked ? "Send privately" : "Send";
-  who.textContent = quiet.checked ? `Only you and ${maker} can read it.` : "Everyone can read it, without your name." + (account || !SET.guestsWait ? "" : `${logins ? " You're not logged in, so it" : " It"} shows up once ${maker} has checked it.`);
+  who.textContent = quiet.checked ? `Only you and ${maker} can read it.` : "Everyone can read it, without your name." + (account || !SET.guestsWait ? "" : `${logins ? " You're not logged in, so it" : " It"} shows up after a check by ${maker}.`);
 };
 async function deliver(to) {
   const hush = quiet.checked, { waiting } = await call({ do: "post", tags: ticked(form), text: box.value, quiet: hush, to });
@@ -331,7 +331,7 @@ const net = (p) => p.up - p.down, guestNet = (p) => p.guestUp - p.guestDown;
 const ORDER = { newest: (a, b) => b.ts - a.ts, oldest: (a, b) => a.ts - b.ts, all: (a, b) => net(b) + guestNet(b) - net(a) - guestNet(a), accounts: (a, b) => net(b) - net(a), guests: (a, b) => guestNet(b) - guestNet(a) };
 const list = h("ul", { class: "fb-posts" }), none = h("p", { class: "fb-small", hidden: true }), all = new Map();       // post -> its line
 const by = {
-  state: pick("State", { needs: "Needs you", "": "Any state", ...STATE, archived: "Archived" }), days: pick("Sent", { "": "Any time", "1 day": "Last 24 hours", "7 days": "Last 7 days", "30 days": "Last 30 days" }),
+  state: pick("State", { "": "Any state", needs: "Needs you", ...STATE, archived: "Archived" }), days: pick("Sent", { "": "Any time", "1 day": "Last 24 hours", "7 days": "Last 7 days", "30 days": "Last 30 days" }),
   from: pick("From", { "": "Accounts and guests", account: "Accounts only", guest: "Guests only" }), tag: pick("Tag", { "": "Any tag", ...TAG }),
   topic: pick("Topic", { "": "Any topic" }), sort: pick("Sort by", { newest: "Newest first", oldest: "Oldest first", all: "Most votes, all", accounts: "Most account votes", guests: "Most guest votes" }),
 };
