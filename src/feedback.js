@@ -1,4 +1,4 @@
-// The feedback module, version 2.1, server side (updating: UPDATE.md). It stands on its own: it knows nothing about the site it is in.
+// The feedback module, version 2.2, server side (updating: UPDATE.md). It stands on its own: it knows nothing about the site it is in.
 // The site says who is there and lends its database; INSTALL.md shows how, and example/server.mjs does it.
 //
 //   feedback(host, body)   answers the page: the list without a body, an action with one. Returns a Response.
@@ -11,6 +11,8 @@
 //         guest     async () => ({ id, headers }), makes a nameless guest and the headers that remember them, or null to refuse,
 //         place     a scrambled form of the visitor's address, for the limits on people without an account,
 //         logins    false if the project has none: then there is one kind of vote, and it orders the list,
+//         names     async (ids) => ({ id: name }), optional: what to call people with an account on the desk, for the admin only,
+//         github    true if posts are copied to GitHub (feedback-github.js), optional: only so the settings can say so,
 //         more      async () => ({…}), optional: anything extra the site wants the admin's page to get }
 //
 // Rules: a guest's post waits until the admin shows it. A private post only ever goes to its writer and the admin.
@@ -23,8 +25,8 @@
 
 import { STANDARD, change, settingsOf } from "./settings.js";
 
-export const VERSION = "2.1";
-const ANSWER = 600, ADMIN_TEXT = 2000, TOPIC = 40, GROUPED = 50, SHOWN = 200, DAY = 86400, LOGGED = 500, VOTES_A_DAY = 200;
+export const VERSION = "2.2";
+const ANSWER = 600, ADMIN_TEXT = 2000, TOPIC = 40, GROUPED = 50, SHOWN = 200, DAY = 86400, LOGGED = 5000, LINES = 25, VOTES_A_DAY = 200;
 
 const now = () => Math.floor(Date.now() / 1000);
 const newId = () => [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, "0")).join("");
@@ -33,7 +35,8 @@ const fail = (error, status = 400, more = {}) => json({ error, ...more }, status
 // One line of text, without control characters or ones that hide or turn around what follows.
 const clean = (s, max = ANSWER) => String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, " ").replace(/\s+/g, " ").trim().slice(0, max).trim();
 // Any of the tags, kept as one line of words; none means general, if that is on. had: what the post has already, which may be off by now.
-const tagsOf = (set, list, had = "") => set.tags.filter(t => (t.on || had.split(" ").includes(t.id)) && Array.isArray(list) && list.includes(t.id)).map(t => t.id).join(" ") || (set.tags.some(t => t.id === "general" && t.on) ? "general" : "");
+const picked = (set, list, had = "") => set.tags.filter(t => (t.on || had.split(" ").includes(t.id)) && Array.isArray(list) && list.includes(t.id)).map(t => t.id).join(" ");
+const tagsOf = (set, list, had) => picked(set, list, had) || (set.tags.some(t => t.id === "general" && t.on) ? "general" : "");
 const sha = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, "0")).join("");
 // A hub's address: only its start, and only a secure one, except on someone's own computer.
 const hubAt = (s) => { try { const u = new URL(String(s)); return u.protocol === "https:" || (u.protocol === "http:" && ["127.0.0.1", "localhost"].includes(u.hostname)) ? u.origin : ""; } catch { return ""; } };
@@ -43,16 +46,17 @@ const COUNTS = ["up", "down", "guestUp", "guestDown"].map((name, i) => `COALESCE
 // Every vote, with those on what lies under a post counted for that post.
 const votesOn = (where = "1") => `WITH votes AS (SELECT COALESCE(NULLIF(d.under, ''), v.post) AS post, v.user, v.v, v.guest
   FROM feedback_votes v LEFT JOIN feedback_desk d ON d.post = v.post WHERE ${where})`;
-const POST = `f.id, f.tags, f.text, f.quiet, f.waiting, f.hidden, f.guest, f.state, f.reply, f.ts, f.user = ?1 AS mine, k.n,
+const POST = `f.id, f.user AS who, f.tags, f.text, f.quiet, f.waiting, f.hidden, f.guest, f.state, f.reply, f.ts, f.user = ?1 AS mine, k.n,
   (SELECT e.text FROM feedback_versions e WHERE e.post = f.id ORDER BY e.rowid LIMIT 1) <> f.text AS edited, EXISTS (SELECT 1 FROM feedback_made m WHERE m.post = f.id) AS made`, OPEN = "f.hidden = 0 AND f.quiet = 0 AND f.waiting = 0";
 
-async function board({ db, me, more, logins, set }) {
+async function board({ db, me, more, logins, names, github, set }) {
   const admin = !!me?.admin, id = me?.id || "", all = admin ? 1 : 0, moved = await movedTo(db);
   if (moved && !admin) return json({ posts: [], account: !!me?.account, settings: set, moved });
   const rank = !set.votes ? "NULL" : `COALESCE(SUM(CASE WHEN v.guest = 0${set.down ? "" : " AND v.v > 0"} THEN v.v END), 0)`;      // votes that are switched off don't order the list either
   const counted = (p) => (set.votes ? (set.down ? p : { ...p, down: 0, guestDown: 0 }) : { ...p, up: 0, down: 0, guestUp: 0, guestDown: 0 });
-  // Its writer isn't told that a post was hidden or archived, only the admin is.
-  const tidy = ({ hidden, guest, archived, topic, under, ...p }) => ({ ...counted(p), tags: p.tags.split(" ").filter(Boolean), quiet: !!p.quiet, waiting: !!p.waiting, mine: !!p.mine, pinned: !!p.pinned, edited: !!p.edited, made: !!p.made, ...(admin ? { hidden: !!hidden, guest: !!guest, archived: !!archived, topic } : {}) });
+  // Its writer isn't told that a post was hidden or archived, only the admin is. Who wrote it goes to the admin alone, and never as their id: it can be what logs them in.
+  const writers = new Map();
+  const tidy = ({ hidden, guest, archived, topic, under, who, ...p }) => ({ ...counted(p), tags: p.tags.split(" ").filter(Boolean), quiet: !!p.quiet, waiting: !!p.waiting, mine: !!p.mine, pinned: !!p.pinned, edited: !!p.edited, made: !!p.made, ...(admin ? { hidden: !!hidden, guest: !!guest, archived: !!archived, topic, by: writers.set(who, !!guest) && who } : {}) });
   const rows = (await db.prepare(`${votesOn()} SELECT ${POST}, COALESCE(d.pinned, 0) AS pinned, COALESCE(d.archived, 0) AS archived, COALESCE(d.topic, '') AS topic, ${COUNTS}
     FROM feedback f LEFT JOIN feedback_no k ON k.post = f.id LEFT JOIN feedback_desk d ON d.post = f.id LEFT JOIN votes v ON v.post = f.id
     WHERE COALESCE(d.under, '') = '' AND (?2 OR (${OPEN} AND COALESCE(d.archived, 0) = 0) OR f.user = ?1)
@@ -73,7 +77,18 @@ async function board({ db, me, more, logins, set }) {
     const kept = await db.prepare("SELECT d.under, COUNT(*) AS n FROM feedback f JOIN feedback_desk d ON d.post = f.id JOIN feedback_made m ON m.post = d.under WHERE f.quiet = 1 AND f.user <> ? GROUP BY d.under").bind(id).all();
     for (const { under, n } of kept.results) if (at.has(under)) at.get(under).kept = n;
   }
-  return json({ posts, account: !!me?.account, settings: set, ...(logins === false ? { logins } : {}), ...(admin ? { admin, moved, standard: STANDARD, hubs: await hubs(db), log: await history(db), ...(more ? await more() : {}) } : {}) });
+  if (!admin) return json({ posts, account: !!me?.account, settings: set, ...(logins === false ? { logins } : {}) });
+  const called = names ? await names([...writers].filter(([, guest]) => !guest).map(([who]) => who)) : {};
+  const short = new Map(await Promise.all([...writers.keys()].map(async (who) => [who, (await sha("writer " + who)).slice(0, 8)])));
+  for (const p of posts) for (const x of [p, ...p.more]) x.by = short.get(x.by);
+  return json({ posts, account: !!me?.account, settings: set, ...(logins === false ? { logins } : {}), admin, moved, standard: STANDARD, github: !!github, gone: await gone(db), hubs: await hubs(db),
+    writers: [...writers].map(([who, guest]) => ({ by: short.get(who), guest, name: guest ? "" : called[who] || "" })), ...await history(db), ...(more ? await more() : {}) });
+}
+// How many posts were ever deleted: every post got a number, and a number is never given twice.
+async function gone(db) {
+  const last = await db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'feedback_no'").first("seq").catch(() => null);
+  const { most, here } = await db.prepare("SELECT COALESCE(MAX(n), 0) AS most, COUNT(*) AS here FROM feedback_no").first();
+  return Math.max(last || 0, most) - here;
 }
 
 const hubs = async (db) => (await db.prepare("SELECT substr(hash, 1, 16) AS id, hub, ts FROM feedback_keys ORDER BY ts").all()).results;
@@ -98,7 +113,12 @@ const put = (db, p) => [db.prepare("UPDATE feedback SET state = ?, tags = ?, rep
 
 // ---- the log ----
 
-const history = async (db) => (await db.prepare('SELECT id, ts, n, kind, was, "set", undone FROM feedback_log ORDER BY rowid DESC LIMIT 100').all()).results.map(l => ({ ...l, was: JSON.parse(l.was), set: JSON.parse(l.set), undone: !!l.undone }));
+// One page of it, the newest first, and how many lines there are in all.
+async function history(db, page = 1) {
+  const from = Number.isInteger(page) && page > 0 ? (page - 1) * LINES : 0;
+  const log = (await db.prepare('SELECT id, ts, n, kind, was, "set", undone FROM feedback_log ORDER BY rowid DESC LIMIT ? OFFSET ?').bind(LINES, from).all()).results.map(l => ({ ...l, was: JSON.parse(l.was), set: JSON.parse(l.set), undone: !!l.undone }));
+  return { log, logged: await db.prepare("SELECT COUNT(*) AS n FROM feedback_log").first("n") };
+}
 // One line in the log: the statements that write it, and the line as the page gets it.
 function note(db, p, kind, was, set) {
   const line = { id: newId(), ts: now(), n: p.n, kind, was, set, undone: false };
@@ -157,6 +177,7 @@ const ACTS = {
     const { db, me, set } = host, text = clean(b.text, set.longest + 1), quiet = b.quiet === true, guest = !me?.account;
     if (!text) return fail("empty");
     if (text.length > set.longest) return fail("too_long", 400, { most: set.longest });
+    if (set.tags.some(t => t.on) && !picked(set, b.tags)) return fail("no_tag");      // the writer says what kind it is, nobody guesses
     if (quiet && !set.private) return fail("no_private");      // refused, never made public instead
     const over = b.to ? await find(db, b.to) : null;          // "Send mine under this"
     if (b.to && !listed(over)) return fail("not_found", 404);
@@ -165,7 +186,7 @@ const ACTS = {
     if (!await within(db, "post " + whose(host), set.aDay, DAY)) return fail("day_full", 429);
     const who = me || await host.guest(), id = newId(), waiting = guest && !quiet && set.guestsWait;
     if (!who) return fail("slow_down", 429);
-    await db.batch([db.prepare("INSERT INTO feedback (id, user, guest, tags, text, quiet, waiting, state, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(id, who.id, guest ? 1 : 0, tagsOf(set, b.tags), text, quiet ? 1 : 0, waiting ? 1 : 0, set.start, now()), number(db), ...(over ? [place(db, id, { under: over.id })] : [])]);
+    await db.batch([db.prepare("INSERT INTO feedback (id, user, guest, tags, text, quiet, waiting, state, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(id, who.id, guest ? 1 : 0, picked(set, b.tags), text, quiet ? 1 : 0, waiting ? 1 : 0, set.start, now()), number(db), ...(over ? [place(db, id, { under: over.id })] : [])]);
     return json({ id, waiting }, 201, who.headers);
   },
   async vote(host, b) {
@@ -275,6 +296,8 @@ const ACTS = {
     if (changed.length) await db.batch([keep(db, "settings", JSON.stringify(settings)), ...note(db, { id: "", n: null }, "settings", only(set), only(settings)).write]);
     return json({ settings });
   },
+  // Another page of the log.
+  async log({ db, me }, b) { return me?.admin ? json(await history(db, b.page)) : fail("not_found", 404); },
   // Which version answers here. Anyone may ask: a hub does, before it has a key.
   hello: async () => json({ module: VERSION }),
   // The admin lets a hub in. The hub made the key and only sends its scrambled form, so the key itself never comes through the browser.
@@ -328,7 +351,7 @@ export async function feedback(host, body) {
   host = { ...host, set: await settingsOf(db) };
   if (body === undefined) return board(host);
   if (!body || !Object.hasOwn(ACTS, body.do)) return fail("not_found", 404);
-  if (!["hello", "moved", "unkey", "export"].includes(body.do) && await movedTo(db)) return fail("moved", 409);      // two copies that both change would never agree again
+  if (!["hello", "moved", "unkey", "export", "log"].includes(body.do) && await movedTo(db)) return fail("moved", 409);      // two copies that both change would never agree again
   return ACTS[body.do](host, body);
 }
 

@@ -22,6 +22,7 @@
     "test:about": "node tests/about.test.js",
     "test:wheel": "node tests/wheel.test.js",
     "test:chat": "node tests/chat.test.js",
+    "test:back": "node tests/back.test.js",
     "deploy": "wrangler deploy --name rig-the-wheel"
   },
   "devDependencies": { "wrangler": "4.151.3", "ws": "^8.18.0" }

@@ -1,10 +1,12 @@
 # Rig the Wheel
 
-A free spin wheel for groups. Everyone adds options, everyone votes, and the votes change how much of the wheel each option gets. Then someone spins. In general terms, it's a weighted randomizer that a group can share.
+A free spin wheel for groups. Everyone adds items, everyone votes, and the votes change how much of the wheel each item gets. Then someone spins. In general terms, it's a weighted randomizer that a group can share.
 
 **Try it:** https://rig-the-wheel.bhk468.workers.dev · **Run your own:** [on your computer](#run-it-on-this-computer), then [online](DEPLOY.md), on Cloudflare's free plan · **Licence:** [MIT](LICENSE); the fonts keep their own (SIL Open Font License, in `public/fonts/`)
 
 It was built under the name Sway, which is still what the project is called inside the code.
+
+**How the pages are designed:** [DESIGN.md](DESIGN.md), one page of rules.
 
 **State:** version 1 is online. The code here can be a step ahead of it.
 
@@ -13,29 +15,29 @@ It was built under the name Sway, which is still what the project is called insi
 
 ## How it works
 
-1. **Add and vote.** The host starts a wheel and sends the link. Everyone adds options, one at a time, pasted in bulk, or from a saved list with some items unticked, and votes up, down or not at all on everyone else's. Both happen on the same screen, at the same time. An option always has a name (50 characters), and can have a description (300), one link and one picture. Both boxes count down the characters left. The description is there to read while voting and never shows on the wheel. The same option can't go in twice. Alone on a wheel, you vote on your own, up to 5 each way.
-2. **Spin.** The list closes, and the wheel shows what the votes did. Until then nobody sees a vote but their own, the host included, and every slice is the same size, so nobody just follows the crowd. Options everyone wants (whoever added it, plus an upvote from every other person here) are marked "Everyone's in" and listed first. The wheel shuffles itself before every spin, and everyone sees the same spin and result. Every spin has a winner at once, with its number; the results so far are a log, and the host can take one out. Results can also be sent to a **runoff**: a temporary wheel of past results and "Everyone's in" options at equal odds, whose spin decides.
+1. **Add and vote.** The host starts a wheel and sends the link. Everyone adds items, one at a time, pasted in bulk, or from a saved list with some items unticked, and votes up, down or not at all on everyone else's. Both happen on the same screen, at the same time. An item always has a name (50 characters), and can have a description (300), one link and one picture. Both boxes count down the characters left. The description is there to read while voting and never shows on the wheel. The same item can't go in twice. Alone on a wheel, you vote on your own, up to 5 each way.
+2. **Spin.** The list closes, and the wheel shows what the votes did. Until then there is no wheel to see, and nobody sees a vote but their own, the host included, so nobody just follows the crowd. Items everyone wants (whoever added it, plus an upvote from every other person here) are marked "Everyone's in" and listed first. The wheel shuffles itself before every spin, and everyone sees the same spin and result. Every spin has a winner at once, with its number; the results so far are a log, and the host can take one out. Results can also be sent to a **runoff**: a temporary wheel of past results and "Everyone's in" items at equal odds, whose spin decides.
 
-**Going from voting to the spin.** Each person says when they're "Ready to spin", and everyone sees who is and who isn't. Only the host moves the room on, with or without the people who aren't ready. An option added after you said you're ready is marked "New". "Change my votes" takes your "ready" back, after a warning, and tells the host. Once the voting is closed, the host can go back a stage: it opens the list again for everyone, with votes and results kept and the votes hidden. If an option that others voted on changes its name, the chat says so.
+**Going from voting to the spin.** Each person says when they're "Ready to spin", and everyone sees who is and who isn't. Only the host moves the room on, with or without the people who aren't ready. An item added after you said you're ready is marked "New". "Change my votes" takes your "ready" back, after a warning, and tells the host. Once the voting is closed, the host can go back a stage: it opens the list again for everyone, with votes and results kept and the votes hidden. If an item that others voted on changes its name, the chat says so.
 
-**When someone joins your own wheel.** If you voted on your own options while alone and that setting is off, you're asked whether to keep those votes. Removing them goes back to the group's rule. Keeping them turns on "people can vote on their own options" for everyone, one vote per option each.
+**When someone joins your own wheel.** If you voted on your own items while alone and that setting is off, you're asked whether to keep those votes. Removing them goes back to the group's rule. Keeping them turns on "people can vote on their own items" for everyone, one vote per item each; yours come down to one as well.
 
-**Chat.** One chat per wheel, for "not ready yet" and "can we go back?". It also notes each time the room moves on. The last 200 lines are kept. On a computer it is a box under the list of who's here, with a button to jump to it while it's out of sight; on a phone or a narrow window it opens from the button.
+**Chat.** One chat per wheel, for "not ready yet" and "can we go back?". It also notes each time the room moves on. The last 200 lines are kept. It is a box under the list of who's here, on every screen. While it is out of sight, a new line pops up for a moment and the tab's title counts it.
 
-"Sit out" takes an option off the wheel without deleting it.
+"Sit out" takes an item off the wheel without deleting it.
 
 ## Getting back in
 
 A browser remembers its place in a wheel for 30 days, even if it is closed. If it forgets (cleared cookies, a new phone):
 
-- **Private link** ("My way back in", under "Who's here"): puts the person back in the same place, with their name, options, votes and ready state. Whoever has it is that person in that wheel, so it isn't for sharing.
+- **Your own link:** once someone is on a wheel, the address in their browser is the invite link with eight letters behind it (`/r/<wheel>#<person>`), which say whose place it is. So the browser's history, a bookmark or that address on another phone brings them back, with nothing to press. Opened where that person isn't known, it asks "Are you Gus?" first, because people pass on what is in their address bar; "No" joins as someone new. It gives nobody's place away while that person is on the wheel (their page sent a signal in the last 90 seconds), and a place that belongs to an account only comes back by logging in. The part behind `#` is never sent when a page is opened or a link is followed. "Invite" always gives the plain link.
 - **"I was here before":** join under any name and pick the old one. The host confirms; if the host is the one missing, anyone else in the room can. Joining with the name of someone who's away asks this by itself.
 
 Either way the new and old person become one, so nobody ends up with two votes.
 
 ## The vote math
 
-Every option starts at weight 1. `weight = (1 + s × ups) / (1 + s × downs)`, and its chance is its weight divided by everyone's total.
+Every item starts at weight 1. `weight = (1 + s × ups) / (1 + s × downs)`, and its chance is its weight divided by everyone's total.
 
 | Votes | Gentle (s = 0.5) | Normal (s = 1) | Strong (s = 2) |
 |---|---|---|---|
@@ -46,17 +48,17 @@ Every option starts at weight 1. `weight = (1 + s × ups) / (1 + s × downs)`, a
 | 2 down | 0.5× | 0.33× | 0.2× |
 | 1 up, 1 down | 1× | 1× | 1× |
 
-- Four options with no votes get 25% each. If one gets a single upvote, it has 40% and the others 20% each.
+- Four items with no votes get 25% each. If one gets a single upvote, it has 40% and the others 20% each.
 - Nothing ever reaches zero.
 - Weights grow by adding, not multiplying: in a group of ten, nine upvotes make 10×. Doubling per vote would have made it 512×.
-- Heavy options are cut into several slices spread around the wheel. That changes the look, never the odds.
+- Heavy items are cut into several slices spread around the wheel. That changes the look, never the odds.
 - The server picks the winner with a secure random source; the page only animates it.
 
-## Wheel options (host)
+## Wheel settings (host)
 
-Votes or odds set by hand (0.25× to 10×, for solo wheels) · how much a vote counts · voting on your own options (off; always on while you're alone) · who can spin (only the host; or anyone who's ready) · take winners off the wheel (off) · pass on hosting or remove someone. If the host is gone for 30 seconds, someone else can take over. Every setting can be changed mid-game.
+Votes or odds set by hand (0.25× to 10×, for solo wheels) · how much a vote counts · voting on your own items (off; always on while you're alone) · who can spin (only the host; or anyone who's ready) · take winners off the wheel (off) · pass on hosting or remove someone. If the host is gone for 30 seconds, someone else can take over. Every setting can be changed mid-game.
 
-**For new wheels.** "Settings for new wheels", behind your name, sets what every wheel you start begins with. A wheel's own settings can be made the usual ones with "Start my next wheels like this". A wheel without a name gets a random one ("Wheel Mango"), and the host can change it. Kept with the person, so an account has them on every device.
+**For new wheels.** "Wheel default settings", behind your name, sets what every wheel you start begins with. A wheel's own settings can be made the usual ones with "Start my next wheels like this". A wheel without a name gets a random one ("Wheel Mango"), and the host can change it. Kept with the person, so an account has them on every device.
 
 ## Accounts and saving
 
@@ -66,7 +68,7 @@ Votes or odds set by hand (0.25× to 10×, for solo wheels) · how much a vote c
 | **Remembered device** | lists and recent wheels, tied to a cookie | clearing browser data, a private window, a new phone |
 | **Account** | the same on any device, plus the pictures in saved lists | forgetting both the password and the recovery code |
 
-Creating an account keeps everything the device had, remembered or not. Logging in to an existing account moves it there: lists, recent wheels, and the person's place in each wheel (options, votes, hosting). If the account was already in one of those wheels, the two places become one. A recent wheel shows who else is in it and what won, or what it waits for; that lasts as long as the wheel does. It is listed once someone else is on it, it has two options, or its link or code went out. "From a list" offers its options too, without pictures. The top bar has one button for all of this: your name, or "Log in" before you have one. The username starts as that name; after that the two are separate: the username logs in, the name is only what others see, and each can be changed by itself. No email is asked for, so the recovery code shown at sign-up is the only way back in: Log in, "Use your recovery code", then a new password and a new code. Someone who lost the code but knows the password gets a new one behind their name, "New recovery code"; the old one stops working.
+Creating an account keeps everything the device had, remembered or not. Logging in to an existing account moves it there: lists, recent wheels, and the person's place in each wheel (items, votes, hosting). If the account was already in one of those wheels, the two places become one. A recent wheel shows who else is in it and what won, or what it waits for; that lasts as long as the wheel does. It is listed once someone else is on it, it has two items, or its link or code went out. "From a list" offers its items too, without pictures. The top bar has one button for all of this: your name, or "Log in" before you have one. The username starts as that name; after that the two are separate: the username logs in, the name is only what others see, and each can be changed by itself. No email is asked for, so the recovery code shown at sign-up is the only way back in: Log in, "Use your recovery code", then a new password and a new code. Someone who lost the code but knows the password gets a new one behind their name, "New recovery code"; the old one stops working.
 
 Wheels delete themselves, chat and pictures included, 30 days after their last use.
 
@@ -80,7 +82,7 @@ Wheels delete themselves, chat and pictures included, 30 days after their last u
 
 For accounts. A **group** is your own list of friends, up to 49; only you see it, and the people in it aren't told. "Start a wheel" with one invites everyone in it, and a group can be invited from inside a wheel. Ending a friendship takes the person out of your groups, and you out of theirs.
 
-**Past wheels** lists what you've spun in the last year: title, latest result, and who with an account was there. It is written when the wheel is spun, one line per person, so it outlives the wheel itself. "Same people again" starts a new wheel and invites the ones who are your friends. Deleting an account takes it out of everybody's list.
+**Recent wheels**, on the start page, shows the newest five, and up to twenty after "Expand". With an account they go back a year: title, latest result, and who with an account was there. It is written when the wheel is spun, one line per person, so it outlives the wheel itself. "Same people again" starts a new wheel and invites the ones who are your friends. Deleting an account takes it out of everybody's list.
 
 ## Friends
 
@@ -128,20 +130,20 @@ A line of links at the bottom of every page: `/about`, `/faq`, `/feedback`, `/ai
 
 A long name takes two lines on the wheel if its slice has room, and is cut short after that (`public/fit.js`). The server still takes names up to 80, so ones saved before the limit was 50 stay whole.
 
-Per wheel: 50 people, 200 options, 60 per person, 100 pictures. Per account: 100 lists of 200 items, 60 pictures in a list, 300 in all.
+Per wheel: 50 people, 200 items, 60 per person, 100 pictures. Per account: 100 lists of 200 items, 60 pictures in a list, 300 in all.
 
 ## The look
 
-The wheel as a weighing instrument. One look on every step: dark (black and orange, the standard) or light (blue, white, gold and dark gray only: the wheel's slices are one gold, one white and one dark gray, one per option, so the number box and bar in the odds list match the wheel, and picked so neighbours seldom share one; a white option's box stays an outline; `public/colours.js`). Each person switches with the round button at the top, and their browser remembers it. A wheel is one screen: the dial, under it what can be added, and under that the list; once decided, a poster in the look's main colour. The vote arrows are green and orange on dark, gold and gray on light: an outline until pressed, then filled.
+The wheel as a weighing instrument. One look on every step: dark (black and orange, the standard) or light (blue, white, gold and dark gray only: the wheel's slices are one gold, one white and one dark gray, one per item, so the number box and bar in the list match the wheel, and picked so neighbours seldom share one; a white item's box stays an outline; `public/colours.js`). Each person switches with the round button at the top, and their browser remembers it. A wheel is one screen: the dial, under it what can be added, and under that the list; once decided, a poster in the look's main colour. The vote arrows are green and orange on dark, gold and gray on light: an outline until pressed, then filled.
 
 - Every mark shows something true, or it isn't drawn. A slice's width is its share. While votes are secret, all slices are equal.
 - Space Grotesk is for reading. The pixel font is only for numbers and measures, at multiples of 16 pixels.
-- An option's number is the same in the list, on the blueprint, on the dial and on the poster.
+- An item's number is the same in the list, on the blueprint, on the dial and on the poster.
 - The working name is one constant, `NAME` in `public/app.js` (and the title in `index.html` and `manifest.json`).
 
 ## Everyone's in, everyone's out, and the middle of the wheel
 
-An option everyone wants is marked "Everyone's in". One that everybody except the person who added it voted against is marked "Everyone's out", and the host is asked whether to drop it (it sits the round out and can be brought back). A setting drops such options by itself, unless fewer than two would be left; going back to the list brings them back. A press on the wheel spins it, by the same rules as the button. The middle is a toy: anyone can spin it, on their own screen only.
+An item everyone wants is marked "Everyone's in". One that everybody except the person who added it voted against is marked "Everyone's out", and the host is asked whether to drop it (it sits the round out and can be brought back). A setting drops such items by itself, unless fewer than two would be left; going back to the list brings them back. A press on the wheel spins it, by the same rules as the button. The middle is a toy: anyone can spin it, on their own screen only.
 
 ## Languages
 

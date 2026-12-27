@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS lists (
   updated INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS lists_user ON lists (user);
+CREATE TABLE IF NOT EXISTS list_wins (list TEXT PRIMARY KEY, won TEXT NOT NULL);     -- what won the last time a saved list was spun
 CREATE TABLE IF NOT EXISTS visits (      -- rooms a remembered person has opened, for "Recent wheels"
   user TEXT NOT NULL, room TEXT NOT NULL, title TEXT NOT NULL, ts INTEGER NOT NULL,
   PRIMARY KEY (user, room)
@@ -79,4 +80,5 @@ CREATE TABLE IF NOT EXISTS feedback_settings (name TEXT PRIMARY KEY, value TEXT 
 CREATE TABLE IF NOT EXISTS feedback_keys (hash TEXT PRIMARY KEY, hub TEXT NOT NULL, user TEXT NOT NULL, ts INTEGER NOT NULL);
 -- Only for the optional github.js: which issue is a post's copy. Stays empty without it.
 CREATE TABLE IF NOT EXISTS feedback_github (post TEXT PRIMARY KEY, issue INTEGER NOT NULL, seen TEXT NOT NULL, ts INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS tally (day INTEGER PRIMARY KEY, people INTEGER NOT NULL DEFAULT 0, wheels INTEGER NOT NULL DEFAULT 0);      -- how many new ones a day, only the numbers
 CREATE TABLE IF NOT EXISTS owners (user TEXT PRIMARY KEY);      -- who answers feedback; put there by hand (DEPLOY.md)

@@ -41,7 +41,7 @@ export async function people(env, u) {
   return json({ friends, asks, sent, invites, groups: circles.map(c => ({ ...c, ids: inside.filter(p => p.circle === c.id).map(p => p.who) })) });
 }
 
-// Wheels this person has spun in the last year, newest first, and who else with an account was on them.
+// Wheels this person has spun in the last year, newest first, and who else with an account was on them. The start page shows the last twenty.
 export async function past(env, u) {
   if (!u?.login) return fail("account_first", 403);
   const newest = "SELECT room FROM past WHERE user = ?1 ORDER BY ts DESC LIMIT 60";

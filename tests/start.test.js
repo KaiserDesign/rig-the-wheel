@@ -23,15 +23,15 @@ try {
 
   // a wheel of one's own: under the join button
   await t.post("name", { name: "Ana" }); const { code } = await t.post("room", { title: "Dinner tonight" }); await t.go("/r/" + code); await t.go("/"); assert.deepEqual(await heads(t), []); await t.go("/r/" + code); await t.press("Edit name"); await t.run(`document.querySelector(".title input").value = "Dinner later"; document.querySelector(".title form").requestSubmit(); return 1;`); await wait(300); await t.go("/"); assert.deepEqual(await heads(t), []); pass("an empty wheel isn't kept among the recent ones, renamed or not");
-  await t.go("/r/" + code); await t.add("Ramen"); await t.go("/"); assert.deepEqual(await heads(t), []); await t.go("/r/" + code); await t.add("Tacos"); await t.go("/"); assert.ok(await t.says("2 options, not spun yet"));
+  await t.go("/r/" + code); await t.add("Ramen"); await t.go("/"); assert.deepEqual(await heads(t), []); await t.go("/r/" + code); await t.add("Tacos"); await t.go("/"); assert.ok(await t.says("2 items, not spun yet"));
   assert.deepEqual(await heads(t), ["Recent wheels"]); assert.ok(await top(t, ["h2", "Recent wheels"]) > await top(t, ["button", "Join a wheel"])); pass("recent wheels sit under the join button");
 
   // an account with a list and a friend
   await t.post("signup", { login: "ana" + stamp, key: KEY }); await t.post("list", { name: "Friday dinners", items: [{ text: "Ramen" }, { text: "Tacos" }] }); await t.go("/");
-  assert.deepEqual(await heads(t), ["Recent wheels", "Saved wheels"]); assert.ok(!await t.says("New group")); await t.shot("start-list"); pass("a list gets its place beside them");
+  assert.deepEqual(await heads(t), ["Recent wheels", "Saved lists"]); assert.ok(!await t.says("New group")); await t.shot("start-list"); pass("a list gets its place beside them");
   const bo = await Tab.at("start-bo", 390); await bo.go("/"); await bo.post("signup", { login: "bo" + stamp, key: KEY }); const link = await bo.post("friend", { do: "link" });
   const found = await t.post("friend", { do: "find", login: "bo" + stamp }); await t.post("friend", { do: "ask", id: found.id }); const me = await bo.post("friend", { do: "find", login: "ana" + stamp }); await bo.post("friend", { do: "ask", id: me.id });
-  await t.go("/"); assert.deepEqual(await heads(t), ["Recent wheels", "Saved wheels", "Friends"]); assert.ok(await t.says("New group")); assert.ok(!await t.says("Put friends in a group")); await t.shot("start-full"); pass("friends join it, and what's missing is one quiet line");
+  await t.go("/"); assert.deepEqual(await heads(t), ["Recent wheels", "Saved lists", "Friends"]); assert.ok(await t.says("New group")); assert.ok(!await t.says("Put friends in a group")); await t.shot("start-full"); pass("friends join it, and what's missing is one quiet line");
   assert.ok(await span(1280));
   for (const w of [390, 320]) { await t.size(w); assert.ok(await t.fits(), String(w)); } await t.size(390); await t.run("scrollTo(0, 560); return 1;"); await t.shot("start-full-phone"); await t.size(1280); pass("fits a phone, new and full");
 

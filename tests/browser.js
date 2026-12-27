@@ -62,7 +62,7 @@ export class Tab {
   async type(o, first) { await first?.(); await this.run(`const d = document.querySelector("dialog"); for (const [k, v] of Object.entries(${JSON.stringify(o)})) d.querySelector("[name=" + k + "]").value = v; d.querySelector("form").requestSubmit(); return 1;`); await wait(300); }
   post(path, body) { return this.run(`return fetch("/api/${path}", { method: "POST", headers: { "content-type": "application/json" }, body: ${JSON.stringify(JSON.stringify(body))} }).then(r => r.json());`); }
   get(path) { return this.run(`return fetch("/api/${path}").then(r => r.json());`); }
-  async shot(name) { if (process.env.SHOTS) writeFileSync(join(process.env.SHOTS, name + ".png"), Buffer.from((await tell("Page.captureScreenshot", {}, this.id)).data, "base64")); }
+  async shot(name) { if (process.env.SHOTS) await this.front(); if (process.env.SHOTS) writeFileSync(join(process.env.SHOTS, name + ".png"), Buffer.from((await tell("Page.captureScreenshot", {}, this.id)).data, "base64")); }
 }
 export async function finish() {
   if (!process.exitCode) console.log(`\n${ok} checks passed`);

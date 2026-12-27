@@ -11,7 +11,7 @@ import { Room, Shelf, clean, cleanLink } from "./room.js";
 import { addressOf, HEX64, LOGIN, ROOM, fail, json, letters, limited, mac, now, rand, roomOf, same } from "./common.js";
 import { claim, feedback, forget as forgetFeedback } from "./feedback.js";
 import { github } from "./feedback-github.js";
-import { isMaker, numbers, oops } from "./maker.js";
+import { count, isMaker, numbers, oops } from "./maker.js";
 import { friend, linkOwner, met, past, people } from "./friends.js";
 import { rules } from "./odds.js";
 export { Room, Shelf };
@@ -42,6 +42,7 @@ export default {
       env.DB.prepare("DELETE FROM invites WHERE ts < ?").bind(t - 30 * DAY),
       env.DB.prepare("DELETE FROM past WHERE ts < ?").bind(t - 365 * DAY),
       env.DB.prepare("DELETE FROM lists WHERE user IN (SELECT id FROM users WHERE login IS NULL AND id NOT IN (SELECT user FROM sessions))"),
+      env.DB.prepare("DELETE FROM list_wins WHERE list NOT IN (SELECT id FROM lists)"),
       env.DB.prepare("DELETE FROM users WHERE login IS NULL AND id NOT IN (SELECT user FROM sessions)"),
       env.DB.prepare("DELETE FROM prefs WHERE user NOT IN (SELECT id FROM users)"),
     ]);
@@ -74,6 +75,7 @@ async function openSession(env, url, user, long) {
 async function newUser(env, name) {
   const id = rand(16);
   await env.DB.prepare("INSERT INTO users (id, name, remember, created) VALUES (?, ?, 0, ?)").bind(id, name, now()).run();
+  if (name) await count(env, "people");
   return id;
 }
 
@@ -93,7 +95,7 @@ async function api(req, env, url) {
     if (path === "rooms") {
       const r = user ? await env.DB.prepare("SELECT room, title, ts FROM visits WHERE user = ? AND ts > ? ORDER BY ts DESC LIMIT 30").bind(user.id, now() - 30 * DAY).all() : { results: [] };
       const seen = await Promise.all(r.results.map(v => roomOf(env, v.room).glimpse(user.id).catch(() => null)));      // null: gone, not theirs, or empty
-      return json({ rooms: r.results.map((v, i) => ({ ...v, ...seen[i] })).filter((v, i) => seen[i]).slice(0, 12) });
+      return json({ rooms: r.results.map((v, i) => ({ ...v, ...seen[i] })).filter((v, i) => seen[i]).slice(0, 20) });
     }
     if (path === "feedback") return say(req, env, url, user);
     if (path === "friends") return people(env, user);
@@ -138,6 +140,7 @@ async function setName(req, env, url, u, b) {
   if (!name) return fail("no_name");
   if (u) {
     await env.DB.prepare("UPDATE users SET name = ? WHERE id = ?").bind(name, u.id).run();
+    if (!u.name) await count(env, "people");
     return json(me({ ...u, name }));
   }
   if (await limited(req, env, "guest", 200)) return fail("slow_down", 429);
@@ -155,6 +158,9 @@ async function say(req, env, url, u, b) {
     place: await mac(env, "feedback", addressOf(req.headers.get("cf-connecting-ip"))),
     // Only a few new guests an hour from one address, or dropping the cookie would give votes without end.
     guest: async () => { if (await limited(req, env, "feedback-new", 10)) return null; const id = await newUser(env, ""); return { id, headers: { "set-cookie": await openSession(env, url, id, false) } }; },
+    // For the admin's desk only: names to filter by. People without an account stay a number.
+    names: async (ids) => Object.fromEntries((await env.DB.prepare("SELECT id, name, login FROM users WHERE id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)).all()).results.map(p => [p.id, !p.name || p.name.toLowerCase() === p.login ? p.login : `${p.name} (${p.login})`])),
+    github: !!(env.GITHUB_TOKEN && env.GITHUB_REPO),
     more: async () => ({ people: await numbers(env) }),
   }, b);
 }
@@ -173,7 +179,7 @@ async function remember(req, env, url, u) {
 // Deletes the person: their lists, their history and, if they have one, their account.
 async function forget(req, env, url, u) {
   if (u?.login) await shelfOf(env, u.id).clear();
-  if (u) await env.DB.batch([...forgetFeedback(env.DB, u.id), ...["DELETE FROM lists WHERE user = ?", "DELETE FROM visits WHERE user = ?", "DELETE FROM sessions WHERE user = ?", "DELETE FROM past WHERE user = ?", "DELETE FROM prefs WHERE user = ?", "DELETE FROM circle_people WHERE who = ?1 OR circle IN (SELECT id FROM circles WHERE user = ?1)", "DELETE FROM circles WHERE user = ?", "DELETE FROM friend_links WHERE user = ?", "DELETE FROM friends WHERE ?1 IN (who, whom)", "DELETE FROM invites WHERE ?1 IN (user, \"by\")", "DELETE FROM owners WHERE user = ?", "DELETE FROM users WHERE id = ?"].map(q => env.DB.prepare(q).bind(u.id))]);
+  if (u) await env.DB.batch([...forgetFeedback(env.DB, u.id), ...["DELETE FROM list_wins WHERE list IN (SELECT id FROM lists WHERE user = ?)", "DELETE FROM lists WHERE user = ?", "DELETE FROM visits WHERE user = ?", "DELETE FROM sessions WHERE user = ?", "DELETE FROM past WHERE user = ?", "DELETE FROM prefs WHERE user = ?", "DELETE FROM circle_people WHERE who = ?1 OR circle IN (SELECT id FROM circles WHERE user = ?1)", "DELETE FROM circles WHERE user = ?", "DELETE FROM friend_links WHERE user = ?", "DELETE FROM friends WHERE ?1 IN (who, whom)", "DELETE FROM invites WHERE ?1 IN (user, \"by\")", "DELETE FROM owners WHERE user = ?", "DELETE FROM users WHERE id = ?"].map(q => env.DB.prepare(q).bind(u.id))]);
   return json(me(null), 200, { "set-cookie": cookie(url, "", 0) });
 }
 
@@ -293,13 +299,13 @@ async function savePrefs(req, env, url, u, b) {
 // ---- saved lists ----
 
 async function lists(env, user) {
-  const r = await env.DB.prepare("SELECT id, name, items, updated FROM lists WHERE user = ? ORDER BY updated DESC").bind(user).all();
+  const r = await env.DB.prepare("SELECT l.id, l.name, l.items, l.updated, w.won FROM lists l LEFT JOIN list_wins w ON w.list = l.id WHERE l.user = ? ORDER BY l.updated DESC").bind(user).all();
   return r.results.map(l => ({ ...l, items: JSON.parse(l.items) }));
 }
 
 async function saveList(req, env, url, u, b) {
   if (!u || kindOf(u) === "guest") return fail("remember_first", 403);
-  const name = clean(b.name, MAX.listName) || "Untitled wheel", seen = new Set(), items = [], pics = [];
+  const name = clean(b.name, MAX.listName) || "Untitled list", seen = new Set(), items = [], pics = [];
   for (const it of Array.isArray(b.items) ? b.items : []) {
     const text = clean(it?.text, MAX.text), key = text.toLocaleLowerCase(), w = Number(it?.w);
     if (!text || seen.has(key) || items.length >= MAX.items) continue;
@@ -320,12 +326,14 @@ async function saveList(req, env, url, u, b) {
   }
   const id = rand(8);
   await env.DB.prepare("INSERT INTO lists (id, user, name, items, updated) VALUES (?, ?, ?, ?, ?)").bind(id, u.id, name, JSON.stringify(items), now()).run();
+  if (ROOM.test(b.room || "")) await roomOf(env, b.room).savedAs(u.id, id).catch(e => console.error(e));      // saved from a wheel: its winner comes along
   return json({ ok: true, id, lost }, 201);
 }
 
 async function dropList(req, env, url, u, b) {
   if (!u) return fail("not_found", 404);
   await env.DB.prepare("DELETE FROM lists WHERE id = ? AND user = ?").bind(String(b.id || ""), u.id).run();
+  await env.DB.prepare("DELETE FROM list_wins WHERE list = ? AND list NOT IN (SELECT id FROM lists)").bind(String(b.id || "")).run();
   await tidyShelf(env, u);
   return json({ ok: true });
 }
@@ -386,14 +394,19 @@ async function bringPics(req, env, url, u, b) {
   return json({ map });
 }
 
-// Someone's private link back into a wheel, for when a phone or browser has forgotten them.
+// Everyone's own link back into a wheel: the address in their browser, once they are in it. It works on another phone or browser too.
+// With `ask`, nothing changes yet: the page only hears whose link it is, so it can ask whether that is who opened it.
 async function comeBack(req, env, url, u, b) {
-  if (!ROOM.test(b.code || "") || !PIC.test(b.key || "")) return fail("no_room", 404);
-  if (await limited(req, env, "return", 60)) return fail("slow_down", 429);
-  const room = roomOf(env, b.code), was = await room.whoHas(b.key);
+  if (!ROOM.test(b.code || "") || !(ROOM.test(b.key || "") || PIC.test(b.key || ""))) return fail("no_room", 404);
+  if (await (b.ask ? limited(req, env, "peek", 600) : limited(req, env, "return", 60))) return fail("slow_down", 429);
+  const room = roomOf(env, b.code), was = await room.whoHas(b.key, u?.id);
   if (!was) return fail("no_room", 404);
-  const id = u?.id || await newUser(env, was.name);
-  if (!await room.sitDown(b.key, id)) return fail("no_room", 404);
+  // A place that belongs to an account comes back by logging in, never by a link alone.
+  const account = was.uid !== u?.id && !!await env.DB.prepare("SELECT 1 FROM users WHERE id = ? AND login IS NOT NULL").bind(was.uid).first();
+  if (b.ask) return json({ name: was.name, title: was.title, mine: was.mine, account });
+  if (account) return fail("log_in_first", 403);
+  const id = u?.id || await newUser(env, was.name), no = await room.sitDown(b.key, id);
+  if (no) return fail(no, no === "still_here" ? 409 : 404);
   // Someone who only voted on feedback so far has no name of their own yet.
   if (u && !u.name) { await env.DB.prepare("UPDATE users SET name = ? WHERE id = ?").bind(was.name, u.id).run(); u = { ...u, name: was.name }; }
   return json(me(u || { name: was.name }), 200, u ? {} : { "set-cookie": await openSession(env, url, id, false) });
@@ -405,9 +418,11 @@ async function newRoom(req, env, url, u, b) {
   if (!u) return fail("no_name", 403);
   if (await limited(req, env, "room", 60)) return fail("slow_down", 429);
   const set = await startOf(env, u);
+  // Started from one of their own saved lists: the room says what won last time, and hands its own result back.
+  const from = b.list && await env.DB.prepare("SELECT l.id, w.won FROM lists l LEFT JOIN list_wins w ON w.list = l.id WHERE l.id = ? AND l.user = ?").bind(String(b.list), u.id).first();
   for (let i = 0; i < 3; i++) {
     const code = letters(8);
-    if (await roomOf(env, code).create({ uid: u.id, name: u.name, title: b.title, set })) return json({ code }, 201);
+    if (await roomOf(env, code).create({ uid: u.id, name: u.name, title: b.title, set, list: from?.id, before: from?.won ?? undefined })) { await count(env, "wheels"); return json({ code }, 201); }
   }
   return fail("server_error", 500);
 }

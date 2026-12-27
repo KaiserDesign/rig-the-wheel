@@ -21,7 +21,7 @@ try {
 
   await ana.go("/"); assert.ok(await ana.says("Bo")); await ana.press("Start a wheel"); await ana.until("Invite");
   await ana.press("Invite"); await ana.until("Your friends"); await ana.shot("invite"); await ana.run(`[...document.querySelectorAll("dialog .entries button")][0].click(); return 1;`); await ana.until("Invited");
-  await bo.go("/"); assert.ok(await bo.says("Ana invited you to this wheel")); await bo.shot("invitation-phone"); await bo.press("Open"); await bo.until("Add an option", true); await ana.until("Bo not ready"); await bo.go("/"); assert.ok(!await bo.says("invited you")); pass("a friend is invited by name, opens the wheel from the start page, and the invitation is gone");
+  await bo.go("/"); assert.ok(await bo.says("Ana invited you to this wheel")); await bo.shot("invitation-phone"); await bo.press("Open"); await bo.until("Add an item", true); await ana.until("Bo not ready"); await bo.go("/"); assert.ok(!await bo.says("invited you")); pass("a friend is invited by name, opens the wheel from the start page, and the invitation is gone");
 
   await ana.go("/"); await ana.press("Add or change"); await ana.until("Send your friend link"); await ana.shot("friends");
   const link = (await ana.post("friend", { do: "link" })).code, cy = await Tab.at("cy", 390);
@@ -37,7 +37,7 @@ try {
   const { code } = await ana.post("room", { title: "Film" }); await ana.go("/r/" + code); await bo.go("/r/" + code); await ana.add("One"); await ana.add("Two"); await bo.go("/"); assert.ok(await bo.says("you haven't said you're ready")); await bo.shot("recent-todo"); await ana.go("/"); assert.ok(await ana.says("0 of 1 ready"));
   await bo.go("/r/" + code); await bo.press("Ready to spin"); await bo.go("/"); assert.ok(await bo.says("waiting for Ana")); await ana.go("/"); assert.ok(await ana.says("everyone's ready")); await ana.go("/r/" + code); await ana.press("Ready to spin"); await ana.press("Spin"); await wait(8000); await bo.go("/"); assert.ok(await bo.says("One won") || await bo.says("Two won")); pass("a recent wheel says what it waits for, and what won");
   // Options of another wheel, saved or only recent.
-  const next = (await ana.post("room", {})).code; await ana.go("/r/" + next); await ana.press("From a list"); assert.ok(await ana.says("Recent wheels") && !await ana.says("Saved wheels")); await ana.press("Film (2)"); await ana.until("Tick all"); await ana.press("Add to the wheel"); await wait(500); assert.ok(await ana.says("Options (2)")); pass("the options of a recent wheel go onto a new one");
+  const next = (await ana.post("room", {})).code; await ana.go("/r/" + next); await ana.press("From a list"); assert.ok(await ana.says("From a recent wheel") && !await ana.says("Your saved lists")); await ana.press("Film (2)"); await ana.until("Tick all"); await ana.press("Add to the wheel"); await wait(500); assert.ok(await ana.says("Items (2)")); pass("the options of a recent wheel go onto a new one");
   assert.deepEqual(errors, []); pass("no errors on any page");
 } catch (e) { console.error("FAILED:", e.stack.split("\n").slice(0, 4).join("\n"), errors.length ? "\nOn the page: " + errors.join("\n") : ""); process.exitCode = 1; }
 finally { await finish(); }

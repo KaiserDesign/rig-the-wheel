@@ -9,15 +9,17 @@ export const STANDARD = {
   tags: list({ idea: "Idea", problem: "Problem", review: "Review", general: "General" }),
   states: list({ unreviewed: "Unreviewed", interested: "Interested", planned: "Planned", doing: "In progress", done: "Done", declined: "Not planned" }).map(s => ({ ...s, finished: s.id === "done" || s.id === "declined" })),
   start: "unreviewed",    // the status new posts start with
-  longest: 600,           // letters in a post
+  longest: 1000,          // letters in a post
   aDay: 10,               // posts by one person in a day
   wait: 60,               // seconds between two posts by one person
   votes: true, down: true,
   guestsWait: true,       // a post from someone without an account waits until the admin shows it
   label: "Your feedback", // over the box
-  hint: "",               // in the empty box
+  hint: "Something broke? Had a shower thought? Love it, hate it, or not sure yet? Do tell.",      // in the empty box, in gray
+  send: "Send",           // on the button
+  thanks: "Thanks! We got it.",      // on the same button after sending, until the next one can be sent
 };
-const RANGE = { longest: [50, 2000], aDay: [1, 100], wait: [0, 3600] }, WORDS = { label: 60, hint: 120 }, NAMES = { tags: "tag", states: "status" };
+const RANGE = { longest: [50, 2000], aDay: [1, 100], wait: [0, 3600] }, WORDS = { label: 60, hint: 120, send: 24, thanks: 60 }, NAMES = { tags: "tag", states: "status" };
 const MOST = 20, NAME = 24, FIELDS = { id: 1, name: 1, on: 1, finished: 1 };
 const line = (s) => String(s).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, " ").replace(/\s+/g, " ").trim();
 const newId = () => "own" + [...crypto.getRandomValues(new Uint8Array(4))].map(b => b.toString(16).padStart(2, "0")).join("");

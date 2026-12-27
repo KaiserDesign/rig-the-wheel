@@ -8,7 +8,7 @@ const all = sentences(), codes = Object.keys(LANGS).filter(c => c !== "en"), hol
 
 test("the sentences are found in the code", () => {
   assert.ok(all.length > 380);
-  for (const s of ["Start a wheel", "{0} joined", "{0} option|{0} options", "Voting is closed.", "{0} is hosting now."]) assert.ok(all.includes(s), s);
+  for (const s of ["Start a wheel", "{0} joined", "{0} item|{0} items", "Voting is closed.", "{0} is hosting now."]) assert.ok(all.includes(s), s);
 });
 test("every language in the menu has its file, and the other way round", () => assert.deepEqual(readdirSync(new URL("../public/lang", import.meta.url)).sort(), codes.map(c => c + ".json").sort()));
 // Languages that are switched off (ON in words.js) wait: their files are allowed to lag behind until they come back.

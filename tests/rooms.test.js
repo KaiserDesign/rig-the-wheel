@@ -46,7 +46,7 @@ assert.equal(host.s.people.length, 10);
 for (const [i, p] of all.entries()) await p.do({ t: "add", items: [{ text: "E" + i }] });
 assert.equal(c.s.entries.length, 10); ok("ten people join one room and everyone sees all ten entries");
 
-assert.match(await b.do({ t: "add", items: [{ text: "  e0 " }] }), /already an option/); ok("the same entry can't be added twice");
+assert.match(await b.do({ t: "add", items: [{ text: "  e0 " }] }), /already on the list/); ok("the same entry can't be added twice");
 assert.match(await b.do({ t: "stage", to: "spin" }), /Only the host/); assert.match(await host.do({ t: "stage", to: "vote" }), /Unknown step/);
 assert.match(await b.do({ t: "remove", id: b.e("E0").id }), /Only the person/); ok("guests can't run the room or remove others' entries");
 
@@ -129,9 +129,10 @@ const [h1, m1, m2] = await Promise.all(["Host", "Mia", "Max"].map(x => Person.na
 await h1.do({ t: "add", items: [{ text: "h" }] }); await m1.do({ t: "add", items: [{ text: "m" }] });
 await m1.do({ t: "vote", id: m1.e("h").id, v: 1 }); await m1.do({ t: "ready", on: true });
 const seat = m1.s.me, way = m1.s.way; m1.ws.close(); await wait(100);
-const fresh = new Person(); assert.equal((await fresh.api("return", { code: rc, key: way })).name, "Mia"); await fresh.join(rc);
+const fresh = new Person(), asked = await fresh.api("return", { code: rc, key: way, ask: true }); assert.deepEqual(asked, { status: 200, name: "Mia", title: "T", mine: false, account: false }); assert.equal(fresh.jar, ""); ok("asking whose link it is changes nothing, and tells only the name everyone on the wheel sees");
+assert.equal((await fresh.api("return", { code: rc, key: way })).name, "Mia"); await fresh.join(rc);
 assert.ok(fresh.s.me === seat && fresh.e("h").my === 1 && fresh.e("m").mine && fresh.person("Mia").ready && fresh.s.stage === "add" && fresh.s.people.length === 3); ok("cookies gone halfway: the private link brings back the same place, votes, options and ready state");
-assert.equal((await new Person().api("return", { code: rc, key: "0".repeat(32) })).error, "no_room"); ok("a guessed private link opens nothing");
+assert.equal((await new Person().api("return", { code: rc, key: "0".repeat(32) })).error, "no_room"); assert.equal((await new Person().api("return", { code: rc, key: "zzzz9999" })).error, "no_room"); assert.match(way, /^[a-z2-9]{8}$/); ok("a guessed private link opens nothing");
 fresh.ws.close(); await wait(100);
 const lost = await Person.named("Mia"); await lost.join(rc); assert.notEqual(lost.s.me, seat);
 await lost.do({ t: "vote", id: lost.e("m").id, v: 1 });
@@ -191,22 +192,22 @@ assert.match(await h2.do({ t: "answerSeat", from: h2.s.me, ok: true }), /decides
   await a.do({ t: "mix", keep: false }); assert.deepEqual([a.s.mix, a.e("x").w, a.e("y").w, a.s.set.ownVotes, a.e("x").can], [null, 1, 1, false, false]); ok("removing them puts the wheel back to equal odds and the usual rule");
 
   const k = await alone("Kim"); await vote(k, "x", 4); const n = await Person.named("Ned"); await n.join(k.code); await wait(100);
-  await k.do({ t: "mix", keep: true }); assert.ok(k.s.set.ownVotes && k.e("x").my === 4 && !k.s.mix); await k.do({ t: "add", items: [{ text: "k" }] });
+  await k.do({ t: "mix", keep: true }); assert.ok(k.s.set.ownVotes && k.e("x").my === 1 && !k.s.mix); await k.do({ t: "add", items: [{ text: "k" }] });
   await n.do({ t: "add", items: [{ text: "ned" }] });
-  await vote(n, "ned", 1); assert.equal(n.e("ned").my, 1); await vote(n, "ned", 2); assert.equal(n.e("ned").my, 0); ok("keeping them lets everyone vote on their own options, once each");
+  await vote(n, "ned", 1); assert.equal(n.e("ned").my, 1); await vote(n, "ned", 2); assert.equal(n.e("ned").my, 0); ok("keeping them lets everyone vote on their own options, once each, and yours count once too");
 
   const q = await alone("Quin"); await vote(q, "x", 2); const z = await Person.named("Zed"); await z.join(q.code); await wait(100); assert.ok(q.s.mix);
   await q.do({ t: "kick", id: z.s.me }); await wait(100); assert.ok(!q.s.mix && q.e("x").my === 2 && q.e("x").can); ok("if they are gone before you answer, you're simply alone again");
 
   const c1 = await alone("Cat"), way = c1.s.way; await vote(c1, "x", 5); const again = await Person.named("Cat"); await again.join(c1.code); await again.do({ t: "add", items: [] });
-  await again.api("return", { code: c1.code, key: way }); await wait(200); await again.join(c1.code); assert.ok(again.s.people.length === 1 && again.e("x").my === 5 && !again.s.mix); ok("coming back on another phone isn't someone joining: your votes stay");
+  assert.equal((await again.api("return", { code: c1.code, key: way })).error, "still_here"); c1.ws.close(); await wait(100); await again.api("return", { code: c1.code, key: way }); await wait(200); await again.join(c1.code); assert.ok(again.s.people.length === 1 && again.e("x").my === 5 && !again.s.mix); ok("coming back on another phone isn't someone joining: your votes stay");
 
   const o = await alone("Oz"); await vote(o, "x", 2); const y = await Person.named("Yan"); await y.join(o.code); await wait(100); assert.ok(o.s.mix);
   await o.do({ t: "set", key: "ownVotes", value: false }); assert.ok(!o.s.mix && o.e("x").my === 0); ok("switching the setting off answers the question too");
   const u = await alone("Una"); await vote(u, "x", 2); await u.do({ t: "set", key: "mode", value: "hand" }); const t = await Person.named("Tom"); await t.join(u.code); await wait(100);
   assert.ok(!u.s.mix); await u.do({ t: "set", key: "mode", value: "votes" }); await u.do({ t: "stage", to: "spin" }); await u.do({ t: "stage", to: "add" }); assert.equal(u.e("x").my, 0); ok("no question when the odds are set by hand");
   const g = await alone("Gil"); await g.do({ t: "set", key: "ownVotes", value: true }); await vote(g, "x", 3); const f = await Person.named("Fay"); await f.join(g.code); await wait(100);
-  assert.ok(!g.s.mix && g.e("x").my === 3); ok("no question when people may vote on their own options anyway");
+  assert.ok(!g.s.mix && g.e("x").my === 1); ok("no question when people may vote on their own options anyway, and three votes become one when someone joins");
   const v = await alone("Vic"); const w = await Person.named("Wes"); await w.join(v.code); await wait(100); assert.ok(!v.s.mix); ok("no question when there are no votes to ask about");
 }
 const solo = await Person.named("Solo"); const r2 = await solo.api("room", { title: "" }); await solo.join(r2.code);
