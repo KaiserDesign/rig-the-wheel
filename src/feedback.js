@@ -1,4 +1,4 @@
-// The feedback module, version 2.3, server side (updating: UPDATE.md). It stands on its own: it knows nothing about the site it is in.
+// The feedback module, version 2.4, server side (updating: UPDATE.md). It stands on its own: it knows nothing about the site it is in.
 // The site says who is there and lends its database; INSTALL.md shows how, and example/server.mjs does it.
 //
 //   feedback(host, body)   answers the page: the list without a body, an action with one. Returns a Response.
@@ -25,7 +25,7 @@
 
 import { STANDARD, change, settingsOf } from "./settings.js";
 
-export const VERSION = "2.3";
+export const VERSION = "2.4";
 const ANSWER = 600, ADMIN_TEXT = 2000, TOPIC = 40, GROUPED = 50, SHOWN = 5000, DAY = 86400, LOGGED = 5000, LINES = 20, VOTES_A_DAY = 200;
 
 const now = () => Math.floor(Date.now() / 1000);

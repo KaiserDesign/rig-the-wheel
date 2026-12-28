@@ -12,6 +12,7 @@ export const STANDARD = {
   longest: 1000,          // letters in a post
   aDay: 10,               // posts by one person in a day
   wait: 60,               // seconds between two posts by one person
+  perPage: 10,            // posts on one page of the list; everyone can choose another number for themselves
   votes: true, down: true,
   guestsWait: true,       // a post from someone without an account waits until the admin shows it
   label: "Your feedback", // over the box
@@ -19,6 +20,7 @@ export const STANDARD = {
   send: "Send",           // on the button
   thanks: "Thanks! We got it.",      // on the same button after sending, until the next one can be sent
 };
+const ONE_OF = { perPage: [10, 25, 50, 100] };
 const RANGE = { longest: [50, 2000], aDay: [1, 100], wait: [0, 3600] }, WORDS = { label: 60, hint: 120, send: 24, thanks: 60 }, NAMES = { tags: "tag", states: "status" };
 const MOST = 20, NAME = 24, FIELDS = { id: 1, name: 1, on: 1, finished: 1 };
 const line = (s) => String(s).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, " ").replace(/\s+/g, " ").trim();
@@ -36,6 +38,9 @@ export function change(current, wish) {
     if (!Object.hasOwn(STANDARD, key)) return { why: `There is no setting called “${line(key).slice(0, 40)}”.` };
     if (typeof STANDARD[key] === "boolean") {
       if (typeof value !== "boolean") return { why: `“${key}” is either true or false.` };
+      next[key] = value;
+    } else if (ONE_OF[key]) {
+      if (!ONE_OF[key].includes(value)) return { why: `“${key}” is one of these numbers: ${ONE_OF[key].join(", ")}.` };
       next[key] = value;
     } else if (RANGE[key]) {
       const [low, high] = RANGE[key];

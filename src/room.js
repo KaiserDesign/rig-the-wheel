@@ -2,7 +2,7 @@
 // never trusted from the page. A room deletes itself, pictures included, 30 days after its last change.
 import { DurableObject } from "cloudflare:workers";
 import { say } from "../public/words.js";
-import { DROPS, STRENGTH, drops, weightOf, cutWheel, land, rules } from "./odds.js";
+import { DROPS, STRENGTH, TAKEOVER, drops, weightOf, cutWheel, land, rules } from "./odds.js";
 import { letters } from "./common.js";
 
 const DAY = 86400e3;
@@ -11,7 +11,7 @@ const LIMITS = { people: 50, entries: 200, perPerson: 60, text: 80, about: 300, 
 const NAMES = "Acorn Avocado Bagel Bamboo Banjo Biscuit Bonsai Breeze Cactus Canyon Cashew Cello Cinnamon Clover Comet Coral Cricket Dolphin Domino Dumpling Ember Falcon Fern Fiddle Firefly Gecko Ginger Glacier Harbor Hazel Heron Juniper Kettle Kiwi Koala Lantern Lemon Lichen Magnet Mango Maple Marble Meteor Mocha Nectar Noodle Nutmeg Orbit Otter Panda Papaya Pebble Pepper Pickle Pigeon Pretzel Puffin Pumpkin Quartz Raccoon Radish Rocket Saffron Saturn Sesame Sparrow Sprout Tango Teapot Thistle Toffee Tulip Turnip Velvet Waffle Walnut Willow Yodel Zebra Zigzag".split(" ");
 const newTitle = () => "Wheel " + NAMES[crypto.getRandomValues(new Uint32Array(1))[0] % NAMES.length];
 const SPIN_MS = 6000;       // how long the page's animation runs; no second spin until it is over
-const HOST_GONE_MS = 30000; // after this long without the host, someone else may take over
+ // after this long without the host, someone else may take over
 const AWAKE_MS = 90000;     // a page sends a signal every 30 seconds, or once a minute from a hidden tab
 const LEFT_MS = 10000;      // a page that is only loaded again is back within this, so the log doesn't say they left
 
@@ -53,7 +53,7 @@ export class Room extends DurableObject {
       if (this.s?.stage === "vote") this.s.stage = "add";
       if (this.s?.even) { if (this.s.stage === "spin") for (const e of this.s.entries) e.votes = {}; delete this.s.even; }
       if (this.s) { delete this.s.asks; delete this.s.claims; this.s.wants ??= []; }     // asks: until 1.9; claims, "I was here before": until 1.11
-      if (this.s && !this.s.set.drop) this.s.set = rules(this.s.set);                    // until 1.11 the host was asked whether to drop an item
+      if (this.s && !(this.s.set.drop && this.s.set.takeover)) this.s.set = rules(this.s.set);      // until 1.11 the host was asked whether to drop an item; until 1.12 anyone could take over after half a minute
     });
   }
 
@@ -361,7 +361,7 @@ export class Room extends DurableObject {
     const s = this.s, open = s.stage === "spin";
     return {
       title: s.title, stage: s.stage, set: s.set, me: pid, host: s.host, way: s.people[pid].k, before: s.before,
-      hostGone: !online.has(s.host),
+      hostGone: !online.has(s.host), takeIn: online.has(s.host) ? 0 : this.takeIn(),
       people: Object.entries(s.people).map(([id, p]) => ({ id, name: p.name, on: online.has(id), ready: p.ready })),
       entries: s.entries.map(e => ({
         id: e.id, text: e.text, about: e.about, link: e.link, img: e.img, by: e.by, off: !!e.off, won: !!e.won, hand: e.hand,
@@ -379,6 +379,8 @@ export class Room extends DurableObject {
 
   seatOf(uid) { return Object.keys(this.s.people).find(p => this.s.people[p].uid === uid); }
   isHost(pid) { return pid === this.s.host; }
+  // How long it takes, in milliseconds, until someone else can take over from a host who is gone.
+  takeIn() { return Math.max(0, this.s.hostGone + this.s.set.takeover * 60000 - Date.now()); }
   entry(id) { const e = this.s.entries.find(x => x.id === id); need(e, "That item is gone."); return e; }
   inPlay() { return this.s.entries.filter(e => !e.off && !e.won); }
   onWheel() { return this.s.runoff ? this.s.runoff.map(id => ({ id, w: 1 })) : this.inPlay().map(e => ({ id: e.id, w: this.weight(e) })); }
@@ -551,6 +553,7 @@ const CHANGED = {
   spinBy: (v) => (v === "any" ? "Anyone who's ready can spin now." : "Only the host can spin now."),
   dropWinners: (v) => (v ? "Each winner comes off the wheel from now on." : "Winners stay on the wheel from now on."),
   drop: (v) => ({ half: "An item is dropped now when more than half vote against it.", all: "An item is dropped now when everyone else votes against it.", never: "Votes never drop an item now." })[v],
+  takeover: (v) => (v === 1 ? "If the host is gone, someone else can take over after a minute now." : say`If the host is gone, someone else can take over after ${v} minutes now.`),
   ownVotes: (v) => (v ? "Everyone can vote on their own items now." : "Nobody can vote on their own items now."),
   mode: (v) => (v === "hand" ? "The host sets the odds now." : "The votes set the odds now."),
 };
@@ -650,6 +653,7 @@ const OPS = {
       need(DROPS.includes(v), "Unknown setting."); s.set.drop = v;
       if (v !== was) for (const e of s.entries) if (e.byVotes) { e.off = false; delete e.byVotes; }      // judged again, by the new rule
     }
+    else if (m.key === "takeover") { need(TAKEOVER.includes(v), "Unknown setting."); s.set.takeover = v; }
     else if (m.key === "ownVotes") {
       s.set.ownVotes = !!v;
       if (!v && !this.alone()) { for (const e of s.entries) delete e.votes[e.by]; s.mix = null; }
@@ -762,7 +766,7 @@ const OPS = {
   claim(m, pid) {
     const s = this.s;
     need(!this.online().has(s.host), "The host is still here.");
-    need(Date.now() - s.hostGone > HOST_GONE_MS, "Give the host half a minute to come back first.");
+    need(!this.takeIn(), "The host still has some time to come back.");
     s.host = pid; s.hostGone = 0; s.wants = [];
     this.tell(say`${s.people[pid].name} is hosting now.`);
   },

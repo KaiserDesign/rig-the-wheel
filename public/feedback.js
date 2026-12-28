@@ -43,7 +43,7 @@ const span = (n) => (n === 60 ? "minute" : n % 60 ? `${n} seconds` : `${n / 60} 
 
 // The settings (settings.js), as the server has them: tags and statuses with their names, limits, and what is switched off.
 const opened = await call().catch(() => null);
-const SET = { private: true, tags: [], states: [], start: "", longest: 1000, aDay: 10, wait: 60, votes: true, down: true, guestsWait: true, label: "Your feedback", hint: "", send: "Send", thanks: "Thanks! We got it.", ...opened?.settings };
+const SET = { private: true, tags: [], states: [], start: "", longest: 1000, aDay: 10, wait: 60, perPage: 10, votes: true, down: true, guestsWait: true, label: "Your feedback", hint: "", send: "Send", thanks: "Thanks! We got it.", ...opened?.settings };
 const TAG = Object.fromEntries(SET.tags.map(t => [t.id, t.name])), STATE = Object.fromEntries(SET.states.map(s => [s.id, s.name])), named = (tags) => tags.map(t => TAG[t] || t).join(", ");
 // What can be chosen: what is on, and what the post has already. On a desk for several projects, a tag can belong to some of them only (for).
 const offered = (list, p, has = []) => list.filter(x => has.includes(x.id) || (x.on && (!x.for || !p || x.for.includes(p.in))));
@@ -205,22 +205,28 @@ function under(p, admin) {
   return fold;
 }
 
+// ---- pages, for the log and for the list ----
+
+// Back, the page before, this one, the page after, forward, how many there are; with more than those, a small box to go straight to one.
+function pageLine(nav, at, last, turn, [before, after]) {
+  const to = (n, text, name) => btn(text, () => turn(n), { "aria-label": name, disabled: n < 1 || n > last }), near = (n) => n >= 1 && n <= last && to(n, String(n), `Page ${n}`);
+  const box = h("input", { type: "number", min: 1, max: last, required: true, "aria-label": `Page, 1 to ${last}` });
+  const go = h("form", { class: "fb-goto", novalidate: true, onsubmit: run(async () => { const n = Math.round(Number(box.value)); if (n) await turn(Math.min(Math.max(1, n), last)); else box.focus(); }) }, box, h("button", { "aria-label": "Go to that page" }, "Go"));
+  nav.replaceChildren(...(last < 2 ? [] : [to(at - 1, "←", before), near(at - 1), h("b", { class: "fb-now", "aria-current": "page", "aria-label": `Page ${at}, this one` }, String(at)), near(at + 1), to(at + 1, "→", after), h("span", { class: "fb-small" }, `of ${count1(last)}`), last > 2 && go].filter(Boolean)));
+}
+
 // ---- the log ----
 
 const LINES = 20;                         // on one page of it, as the server sends them
 let log = [], logCount = 0, leaf = 1;
 const lines = h("ul", { class: "fb-log" }), pager = h("nav", { class: "fb-pager", "aria-label": "Pages of the log" }), logged = h("section", { class: "fb-logged", hidden: true }, h("h2", {}, "Log"), lines, pager);
 async function turnTo(n) { ({ log, logged: logCount } = await call({ do: "log", page: n })); leaf = n; told(); }
-// Back, the page before, this one (type another number to go there), the page after, forward, and how many there are.
 function pages() {
-  const last = Math.max(1, Math.ceil(logCount / LINES)); pager.hidden = last < 2; if (pager.hidden) return pager.replaceChildren();
-  const go = (n) => async () => { await turnTo(Math.min(Math.max(1, n), last)); }, to = (n, text, name) => btn(text, go(n), { "aria-label": name, disabled: n < 1 || n > last });
-  const now = h("input", { type: "number", min: 1, max: last, value: leaf, "aria-label": `Page, 1 to ${last}`, onchange: () => { const n = Math.round(Number(now.value)); if (n) run(go(n))(); else now.value = leaf; } });
-  pager.replaceChildren(to(leaf - 1, "←", "Newer lines"), ...(leaf > 1 ? [to(leaf - 1, String(leaf - 1), `Page ${leaf - 1}`)] : []), now, ...(leaf < last ? [to(leaf + 1, String(leaf + 1), `Page ${leaf + 1}`)] : []), to(leaf + 1, "→", "Older lines"), h("span", { class: "fb-small" }, `of ${last}`));
+  const last = Math.max(1, Math.ceil(logCount / LINES)); pager.hidden = last < 2; pageLine(pager, leaf, last, turnTo, ["Newer lines", "Older lines"]);
 }
 const undo = (l) => btn("Undo", async () => { await call({ do: "undo", id: l.id }); await draw(); say(`Undone: ${did(l)}.`); }, { class: "mini fb-undo", "aria-label": `Undo: ${did(l)}` });
 // One line of the log in words.
-const ABOUT = { private: "private posts", tags: "tags", states: "statuses", start: "the first status", longest: "the longest post", aDay: "posts a day", wait: "the wait between posts", votes: "voting", down: "down votes", guestsWait: "guests' posts waiting", label: "the words over the box", hint: "the words in the box", send: "the words on the button", thanks: "the thank-you on the button" };
+const ABOUT = { private: "private posts", tags: "tags", states: "statuses", start: "the first status", longest: "the longest post", aDay: "posts a day", wait: "the wait between posts", perPage: "posts on a page", votes: "voting", down: "down votes", guestsWait: "guests' posts waiting", label: "the words over the box", hint: "the words in the box", send: "the words on the button", thanks: "the thank-you on the button" };
 function did({ n, kind, was, set, of }) {
   if (kind === "settings") return `Settings changed${of ? ` in ${of}` : ""}: ${Object.keys(set).map(k => ABOUT[k] || k).join(", ")}`;
   const who = n ? "#" + n : "A post", has = (k) => Object.hasOwn(set, k);
@@ -420,24 +426,31 @@ function topics() {
   by.topic.replaceChildren(h("option", { value: "" }, "Any topic"), ...sorted.map(([t, c]) => h("option", { value: t }, `${t} (${c})`))); by.topic.value = n.has(was) ? was : ""; by.topic.hidden = !n.size;
   known.replaceChildren(...sorted.map(([t]) => h("option", { value: t })));
 }
-const shownOf = h("span", { class: "fb-count", role: "status" }), meant = h("p", { class: "fb-small fb-meant", role: "status", hidden: true }), further = btn("", () => { room = PAGE + shown; arrange(); }, { class: "fb-further" }), undoAll = btn("Clear", () => { clear(); arrange(); }, { class: "mini fb-undo", "aria-label": "Clear the search and all filters" });
+const shownOf = h("span", { class: "fb-count", role: "status" }), meant = h("p", { class: "fb-small fb-meant", role: "status", hidden: true }), undoAll = btn("Clear", () => { clear(); sheetNo = 1; arrange(); }, { class: "mini fb-undo", "aria-label": "Clear the search and all filters" });
 const clear = () => { for (const s of Object.values(by)) s.selectedIndex = 0; for (const m of Object.values(picks)) m.set([]); press(mine, false); locked = seek.value = ""; if (news) press(news, false); };
 const filtered = () => !!(locked || pressed(mine) || by.days.value || by.from.value || by.topic.value || Object.values(picks).some(m => m.on.size));
 // What was set by hand before "this week" was pressed, to go back to when it is pressed again.
 let before = null;
+const count1 = (n) => n.toLocaleString("en");
 const now = () => ({ by: Object.fromEntries(Object.entries(by).map(([k, s]) => [k, s.value])), picks: Object.fromEntries(Object.entries(picks).map(([k, m]) => [k, [...m.on]])), locked });
 const news = DESK && SET.start && btn(`${STATE[SET.start]} this week`, () => {
   if (pressed(news)) { const was = before; clear(); locked = seek.value = was.locked; matching(!!locked); for (const [k, v] of Object.entries(was.by)) by[k].value = v; for (const [k, v] of Object.entries(was.picks)) picks[k].set(v); }
   else { before = now(); const sort = by.sort.value; clear(); by.sort.value = sort; picks.state.set([SET.start]); by.days.value = "7 days"; press(news, true); }
-  arrange();
+  sheetNo = 1; arrange();
 }, { "aria-pressed": "false" });
-const PAGE = 50; let room = PAGE, shown = 0;      // how many lines the list may show, and how many it does
-const changed = () => { if (news) press(news, false); room = PAGE; arrange(); };
-const count1 = (n) => n.toLocaleString("en");
+// The list in pages. How many posts are on one is a setting; anyone can take another number for as long as this page is open.
+const SIZES = [10, 25, 50, 100]; let per = SET.perPage, sheetNo = 1, order = [];
+const leaves = ["over", "under"].map(where => {
+  const line = h("div", { class: "fb-pager" }), size = pick("Posts per page", Object.fromEntries(SIZES.map(n => [n, String(n)])), { onchange: () => { const first = (sheetNo - 1) * per; per = Number(size.value); sheetNo = Math.floor(first / per) + 1; arrange(); } });
+  return { where, line, size, el: h("nav", { class: "fb-leaves", "aria-label": `Pages of the posts, ${where} them`, hidden: true }, line, h("label", { class: "fb-size" }, size, " posts per page")) };
+});
+// From the pages under the list, the next page starts at its top.
+const turnList = (n, where) => { sheetNo = n; arrange(); if (where === "under") leaves[0].el.scrollIntoView({ block: "start" }); };
+const changed = () => { if (news) press(news, false); sheetNo = 1; arrange(); };
 const finder = h("div", { class: "fb-find", hidden: true, onchange: (e) => { if (e.target.closest(".fb-filters") && !e.target.matches("[type=search]")) changed(); } }, search,
   h("div", { class: "fb-filters" }, DESK ? [news, picks.state.el, picks.tag.el, picks.who.el, by.from, by.days, by.topic, by.sort] : [mine, picks.state.el, SET.tags.length > 0 && picks.tag.el, by.days, by.sort], h("span", { class: "fb-end" }, undoAll, shownOf)), meant, DESK && known);
-// The desk in numbers, folded away over everything else. A site can add its own numbers to it (.fb-stats).
-const sums = h("ul", { class: "fb-sums", "aria-label": "The feedback in numbers" }), stats = h("details", { class: "fb-stats" }, h("summary", {}, "Statistics"), sums);
+// The desk in numbers, in a box over everything else. A site can add its own numbers to it (.fb-stats).
+const sums = h("ul", { class: "fb-sums", "aria-label": "The feedback in numbers" }), stats = h("section", { class: "fb-stats", "aria-label": "Statistics", hidden: true }, h("div", {}, h("h3", {}, "Feedback"), sums));
 function count(gone) {
   const posts = [...all.keys()], every = posts.flatMap(p => [p, ...p.more]), sum = (f) => every.reduce((n, p) => n + f(p), 0);
   const cell = (n, what) => h("li", {}, h("b", {}, String(n)), " ", what), kept = SET.states.map(s => [every.filter(p => p.state === s.id).length, s.name.toLowerCase(), s.on]).filter(([n, , on]) => n || on);
@@ -460,10 +473,12 @@ function sift() {
     && (!pressed(mine) || under(p, x => x.mine)) && (!by.topic.value || p.topic === by.topic.value) && p.ts >= since && (!by.from.value || p.guest === (by.from.value === "guest"));
   const closest = (a, b) => { const [x, y] = [found.get(a), found.get(b)]; return !x || !y ? !x - !y : y.every - x.every || (y.score === x.score ? 0 : y.score - x.score); };
   const kept = [...all.keys()].filter(p => fits(p) || benches.has(p.id)).sort(by.sort.value === "best" ? (a, b) => closest(a, b) || b.ts - a.ts : (a, b) => b.pinned - a.pinned || ORDER[by.sort.value](a, b) || b.ts - a.ts), some = filtered(), n = kept.length;
-  const lines = kept.filter((p, i) => i < room || benches.has(p.id)).map(lineOf); shown = Math.min(n, room);
+  // A post that is being edited stays, whatever page it belongs to.
+  const last = Math.max(1, Math.ceil(n / per)); sheetNo = Math.min(sheetNo, last); order = kept;
+  const lines = kept.filter((p, i) => Math.floor(i / per) === sheetNo - 1 || benches.has(p.id)).map(lineOf);
   for (const li of lines) li.classList.remove("fb-away");
   if (lines.length !== list.children.length || lines.some((li, i) => list.children[i] !== li)) list.replaceChildren(...lines);      // left alone if nothing moved, so the cursor stays
-  further.hidden = n <= room; further.textContent = `Show ${count1(Math.min(PAGE, n - room))} more`;
+  for (const { where, line, size, el } of leaves) { el.hidden = n <= SIZES[0]; size.value = String(per); pageLine(line, sheetNo, last, (to) => turnList(to, where), ["Page before", "Next page"]); }
   const posts = [...all.keys()], total = old ? posts.length : posts.filter(p => !p.archived).length;
   shownOf.textContent = `${some ? count1(n) + " of " : ""}${count1(total)} ${total === 1 ? "post" : "posts"}`; undoAll.hidden = !some;
   // What the search did, in words, and what the filters keep out of it.
@@ -471,7 +486,7 @@ function sift() {
   if (found) {
     const here = kept.filter(p => found.has(p)), whole = here.filter(p => found.get(p).every).length, out = [...found.keys()].filter(p => !here.includes(p)).length, one = askedFor(locked).length < 2;
     meant.replaceChildren(!here.length ? "" : one ? `${count1(here.length)} with “${short(locked, 40)}”.` : whole === here.length ? `${count1(whole)} with every word.` : `${whole ? count1(whole) + " with every word, then " : "None with every word. "}${count1(here.length - whole)} with some of them.`,
-      ...(out ? [` ${count1(out)} more outside your filters. `, btn("Search without filters", () => { const text = locked; clear(); locked = seek.value = text; by.sort.value = "best"; room = PAGE; arrange(); }, { class: "mini fb-undo" })] : []));
+      ...(out ? [` ${count1(out)} more outside your filters. `, btn("Search without filters", () => { const text = locked; clear(); locked = seek.value = text; by.sort.value = "best"; sheetNo = 1; arrange(); }, { class: "mini fb-undo" })] : []));
     meant.hidden = !meant.textContent;
   }
   glow();
@@ -482,8 +497,8 @@ function sift() {
 function jump() { const n = location.hash && NUMBER.exec(location.hash)?.[1]; if (n) reveal(n); }
 function reveal(number) {
   const n = String(number), p = [...all.keys()].find(p => String(p.n) === n || p.more.some(m => String(m.n) === n)); if (!p) return say(`Number ${n} isn't here.`);
-  if (!lineOf(p).isConnected) { clear(); if (p.archived) picks.state.set(["archived"]); room = Infinity; arrange(); room = PAGE + [...list.children].indexOf(all.get(p)); arrange(); }
-  for (const li of list.children) li.classList.toggle("fb-here", li === all.get(p));
+  if (!lineOf(p).isConnected) { clear(); if (p.archived) picks.state.set(["archived"]); arrange(); sheetNo = Math.floor(order.indexOf(p) / per) + 1; arrange(); }
+  for (const li of all.values()) li?.classList.toggle("fb-here", li === all.get(p));
   if (String(p.n) !== n) all.get(p).querySelector(".fb-under").open = true;
   all.get(p).scrollIntoView({ block: "center" });
 }
@@ -515,7 +530,7 @@ async function draw(d) {
     all.set(p, null);
     if (DESK && typed !== undefined && typed !== was.reply) { const fresh = lineOf(p); fresh.querySelector("[placeholder=Answer]").value = typed; fresh.querySelector(".fb-bar [aria-expanded]").click(); }
   }
-  topics(); arrange(); if (DESK) count(d.gone);
+  topics(); arrange(); if (DESK) { count(d.gone); stats.hidden = false; if (gear) gear.hidden = !panes.hidden; }
   mine.hidden = ![...all.keys()].some(p => p.mine || p.more.some(m => m.mine)) && !pressed(mine);
   for (const [id, c] of cards) { const p = post(id); if (p) c.renew(p); else { cards.delete(id); for (const b of benches.values()) b.ids.delete(id); } }
   settle(); if (first) { first = false; jump(); }
@@ -527,12 +542,12 @@ async function draw(d) {
 let standard = SET, hubs = [], sheet = null;
 const GIT = !!opened?.github;
 const panes = h("div", { class: "fb-setting", hidden: true }), copyOf = (x) => JSON.parse(JSON.stringify(x));
-const KEYS = ["private", "tags", "states", "start", "longest", "aDay", "wait", "votes", "down", "guestsWait", "label", "hint", "send", "thanks"];
+const KEYS = ["private", "tags", "states", "start", "longest", "aDay", "wait", "perPage", "votes", "down", "guestsWait", "label", "hint", "send", "thanks"];
 
 // Shows the settings instead of the list, or the list again. The list stays as it was, with anything half typed.
 function turn() {
   const on = DESK && !SET.starts && /^#settings/.test(location.hash) && !finder.hidden; if (on && !sheet) panes.replaceChildren(sheet = settingsSheet());
-  const was = !panes.hidden; panes.hidden = !on; for (const el of [bar, finder, list, further, logged, none]) el.classList.toggle("fb-off", !!on);
+  const was = !panes.hidden; panes.hidden = !on; for (const el of [bar, finder, list, ...leaves.map(l => l.el), logged, none]) el.classList.toggle("fb-off", !!on); if (gear) gear.hidden = !!on || finder.hidden;
   if (on !== was) at.scrollIntoView({ block: "start" });
   return on;
 }
@@ -548,6 +563,8 @@ function settingsSheet() {
     return h("div", { class: "fb-row" }, h("label", { class: "fb-field" }, text, i), back(k, () => { i.value = draft[k]; })); };
   const text = (k, label, max) => { const i = h("input", { maxlength: max, value: draft[k], oninput: () => { draft[k] = i.value; paint(); } });
     return h("div", { class: "fb-row" }, h("label", { class: "fb-field fb-wide" }, label, i), back(k, () => { i.value = draft[k]; })); };
+  const choice = (k, label, options) => { const s = h("select", { onchange: () => { draft[k] = Number(s.value); paint(); } }, choices(Object.fromEntries(options.map(n => [n, String(n)])))); s.value = String(draft[k]);
+    return h("div", { class: "fb-row" }, h("label", { class: "fb-field" }, label, s), back(k, () => { s.value = String(draft[k]); })); };
   // The tags or the statuses: a switch, a name, its place, and a line to add one.
   function lines(k, one) {
     const ul = h("ul", { class: "fb-lines" }), fresh = h("input", { maxlength: 24, placeholder: `A new ${one}`, "aria-label": `Name of a new ${one}`, onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); add.click(); } } });
@@ -602,6 +619,7 @@ function settingsSheet() {
       group("What people can do", flip("private", "Send a private post", "Off: the switch is gone. Posts that were sent privately stay private."), flip("votes", "Vote", "Off: votes are hidden, not lost."), flip("down", "Vote down as well"),
         flip("guestsWait", logins ? "Posts from people without an account wait for you" : "Posts wait for you", "Off: they show up for everyone at once.")),
       group("Tags", lines("tags", "tag")), group("Statuses", lines("states", "status")),
+      group("The list", choice("perPage", "Posts per page", SIZES), h("p", { class: "fb-small" }, "What everyone starts with, here and on the public page. Under and over the list, each person can choose another number for themselves.")),
       group("Limits", number("longest", "Letters in a post, at most", 50, 2000), number("aDay", "Posts by one person in a day", 1, 100), number("wait", "Seconds between two posts by one person", 0, 3600), h("p", { class: "fb-small" }, "They only count for new posts.")),
       group("Your words", text("label", "Over the box", 60), text("hint", "In the empty box, in gray", 120), text("send", "On the button", 24), text("thanks", "On the button after sending, until they can send again", 60)),
       group("Let an AI do it", h("p", { class: "fb-small" }, "Give this to any AI, with what you want at the end."), question, copy, h("label", {}, "Paste its answer here", pasted), btn("Check and save its answer", async () => {
@@ -615,7 +633,7 @@ function settingsSheet() {
 const ask = (now) => `Change the settings of my feedback page. Answer with only the settings that change, as JSON.
 These are all settings, as they are now:
 ${JSON.stringify(now)}
-Rules: private, votes, down, guestsWait: true or false. longest: 50 to 2000. aDay: 1 to 100. wait: seconds, 0 to 3600. label: up to 60 letters. hint: up to 120. send, the button: up to 24. thanks, on the button after sending: up to 60.
+Rules: private, votes, down, guestsWait: true or false. longest: 50 to 2000. aDay: 1 to 100. wait: seconds, 0 to 3600. perPage, posts on one page of the list: 10, 25, 50 or 100. label: up to 60 letters. hint: up to 120. send, the button: up to 24. thanks, on the button after sending: up to 60.
 tags and states are lists, in the order people see them. Send the whole list if you change one. Keep every id as it is. To hide one, set "on" to false; never leave it out. To add one, give only a name of up to 24 letters, without an id. In states, "finished" says whether nothing is left to do; it only closes the copy on GitHub, if GitHub is connected. start is the id of a state that is on.
 If I ask for something that isn't a setting, say so instead of guessing.
 What I want: `;
@@ -638,8 +656,9 @@ function invite() {
   at.prepend(box);
 }
 
-// One line over the desk: the numbers fold open at its left, the settings are at its right.
-const gear = !SET.starts && btn("Settings", () => { location.hash = "settings"; }, { class: "fb-set", "aria-label": "Feedback settings" });
-const bar = h("div", { class: "fb-top" }, stats, gear), title = !DESK && document.querySelector(".fb-head"); if (title) title.append(door);
-at.replaceChildren(...(DESK ? [h("div", { class: "fb-in" }, bar, said, finder, none, list, further, logged, panes)] : [...(title ? [] : [door]), form, said, h("section", { class: "fb-in fb-read" }, h("h2", {}, "What people said"), apart, finder, none, list, further)]));
+// The settings are beside the page's title, with the link to the public page; on a site without such a title, at the top of the desk.
+const gear = DESK && !SET.starts && btn("Settings", () => { location.hash = "settings"; }, { class: "fb-door fb-set", "aria-label": "Feedback settings", hidden: true });
+const title = document.querySelector(".fb-head"), bar = h("div", { class: "fb-top" }, !title && gear, stats), [pagesOver, pagesUnder] = leaves.map(l => l.el);
+if (title && !DESK) title.append(door); if (title && gear) { const link = title.querySelector(".fb-door"), pair = h("span", { class: "fb-doors" }); title.append(pair); if (link) pair.append(link); pair.append(gear); }
+at.replaceChildren(...(DESK ? [h("div", { class: "fb-in" }, bar, said, finder, none, pagesOver, list, pagesUnder, logged, panes)] : [...(title ? [] : [door]), form, said, h("section", { class: "fb-in fb-read" }, h("h2", {}, "What people said"), apart, finder, none, pagesOver, list, pagesUnder)]));
 tell(); draw(opened).then(() => { turn(); if (asked && !finder.hidden) invite(); }).catch((x) => say(x.message));

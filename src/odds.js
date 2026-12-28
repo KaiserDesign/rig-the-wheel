@@ -68,10 +68,13 @@ export function land(slices, rnd = random) {
   return { e: last.e, at: 1 - last.f / 2 };
 }
 
+// How many minutes the host has to be gone before someone else can take over.
+export const TAKEOVER = [1, 5, 10, 30, 60];
+
 // A wheel's settings, from whatever was sent or saved: anything missing or unknown becomes the default.
 export const rules = (v) => ({
   mode: v?.mode === "hand" ? "hand" : "votes",
   strength: Object.hasOwn(STRENGTH, v?.strength ?? "") ? v.strength : "normal",
   spinBy: v?.spinBy === "any" ? "any" : "host",
-  ownVotes: v?.ownVotes === true, dropWinners: v?.dropWinners === true, drop: DROPS.includes(v?.drop) ? v.drop : "half",
+  ownVotes: v?.ownVotes === true, dropWinners: v?.dropWinners === true, drop: DROPS.includes(v?.drop) ? v.drop : "half", takeover: TAKEOVER.includes(v?.takeover) ? v.takeover : 10,
 });

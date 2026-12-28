@@ -32,7 +32,7 @@ const S = (tag, attrs = {}, ...kids) => {
 };
 const btn = (label, onclick, props = {}) => h("button", { type: "button", onclick, ...props }, label);
 // Small line drawings for buttons without words; each such button says in its aria-label what it does.
-const ICONS = { link: "M8.6 11.4 11.4 8.6M9 5.6l1.6-1.6a3.8 3.8 0 0 1 5.4 5.4L14.4 11M11 14.4 9.4 16A3.8 3.8 0 0 1 4 10.6L5.6 9", pic: "M3 4.5h14v11H3zM3 13l4-3.6 3 2.6 3.2-3L17 12.4M7 8.2h.1", folk: "M7.4 9.6a2.9 2.9 0 1 0 0-5.8 2.9 2.9 0 0 0 0 5.8M2 16.4c.3-3 2.4-4.7 5.4-4.7s5.1 1.7 5.4 4.7M13 9.4a2.5 2.5 0 1 0-1-4.8M14.6 11.9c2 .4 3.2 1.9 3.4 4.1" };
+const ICONS = { out: "M8.5 4.5H5a1 1 0 0 0-1 1V15a1 1 0 0 0 1 1h9.5a1 1 0 0 0 1-1v-3.5M11.5 4H16v4.5M16 4 9 11", link: "M8.6 11.4 11.4 8.6M9 5.6l1.6-1.6a3.8 3.8 0 0 1 5.4 5.4L14.4 11M11 14.4 9.4 16A3.8 3.8 0 0 1 4 10.6L5.6 9", pic: "M3 4.5h14v11H3zM3 13l4-3.6 3 2.6 3.2-3L17 12.4M7 8.2h.1", folk: "M7.4 9.6a2.9 2.9 0 1 0 0-5.8 2.9 2.9 0 0 0 0 5.8M2 16.4c.3-3 2.4-4.7 5.4-4.7s5.1 1.7 5.4 4.7M13 9.4a2.5 2.5 0 1 0-1-4.8M14.6 11.9c2 .4 3.2 1.9 3.4 4.1" };
 const icon = (name) => S("svg", { viewBox: "0 0 20 20", class: "icon", "aria-hidden": "true" }, S("path", { d: ICONS[name] }));
 // One line, always: a text that doesn't fit gets smaller. Only below `least` does it take a second line.
 function fitLine(el, most, least) {
@@ -41,6 +41,21 @@ function fitLine(el, most, least) {
   const size = Math.floor(most * el.clientWidth / el.scrollWidth * 0.98);
   el.style.fontSize = Math.max(size, least) + "px"; el.classList.toggle("wraps", size < least);
 }
+// The words on a button stay on one line too. A button never gets wider than its place; its letters get smaller instead, down to 13px.
+const ONE_LINE = "button:not(.about, .copybox, .look, .extra, .vote, .who, .fidget, .steps button, .people li:not(.person) > button), a.button";
+function fitButtons() {
+  const all = [...document.querySelectorAll(ONE_LINE)].filter(b => b.offsetParent && b.textContent.length > 5);
+  for (const b of all) { if (b.style.fontSize) b.style.fontSize = ""; b.classList.remove("wraps"); }
+  const words = document.createRange(), sized = all.map(b => {
+    const c = getComputedStyle(b), size = parseFloat(c.fontSize), arrow = b.matches(".big.main:not(.waits)") ? size * 1.3 : 0;
+    words.selectNodeContents(b);
+    return [b, size, b.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight) - arrow, words.getBoundingClientRect().width];
+  });
+  for (const [b, size, room, long] of sized) if (long > room + 1) { const fits = Math.floor(size * room / long * 10) / 10; b.style.fontSize = Math.max(fits, 13) + "px"; b.classList.toggle("wraps", fits < 13); }
+}
+// Whenever a button appears, changes its words or is unfolded; before the page is painted, so nobody sees it jump.
+new MutationObserver((all) => { if (all.some(m => m.target.closest?.("button") || m.target.querySelector?.("button"))) fitButtons(); }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden", "open"] });
+addEventListener("resize", fitButtons); document.fonts.ready.then(fitButtons);
 const remembered = () => me.kind === "device" || me.kind === "account";
 
 let toastTimer;
@@ -105,15 +120,24 @@ async function homeAgain() {
 // ---- dialogs ----
 
 let dialogDraw = null;    // set while a dialog should follow the room's changes
+// A dialog opened from another one gets a Back beside its Close. The ones before it are kept as they were, with what was typed in them.
+let trail = [], shown = "";
 function openDialog(title, ...body) {
-  dialogDraw = null;
-  const d = $("dialog");
-  typed = false; stays = false;
+  const d = $("dialog"), at = trail.findIndex(x => x.title === title);
+  if (!d.open) trail = [];
+  else if (at >= 0) trail.length = at;            // back at one of them by another way
+  else if (shown !== title) trail.push({ title: shown, el: d.firstChild, typed, stays, draw: dialogDraw, top: d.scrollTop, focus: document.activeElement });
+  dialogDraw = null; typed = false; stays = false; shown = title;
   d.replaceChildren(h("div", { class: "stack" },
-    h("div", { class: "row tight" }, h("h2", { class: "grow", id: "dialog-title" }, title), btn(T("Close"), closeDialog, { class: "shut" })),
+    h("div", { class: "row tight" }, h("h2", { class: "grow", id: "dialog-title" }, title), trail.length > 0 && btn(T("Back"), goBackOne, { class: "back" }), btn(T("Close"), closeDialog, { class: "shut" })),
     ...body));
-  d.setAttribute("aria-labelledby", "dialog-title");
+  d.setAttribute("aria-labelledby", "dialog-title"); d.scrollTop = 0;
   if (!d.open) d.showModal();
+}
+function goBackOne() {
+  const d = $("dialog"), was = trail.pop();
+  ({ title: shown, typed, stays, draw: dialogDraw } = was);
+  d.replaceChildren(was.el); d.scrollTop = was.top; was.focus?.focus({ preventScroll: true }); dialogDraw?.();
 }
 function closeDialog() { $("dialog").close(); }
 // Clicking beside a dialog closes it too. The press has to start there as well, or selecting text and letting go outside would close it.
@@ -186,7 +210,7 @@ function showRecovery(code, then) {
     btn(T("Copy the code"), () => copy(code, T("Recovery code copied."))),
     h("p", { class: "small muted" }, T("To use it: Log in, then \"Use your recovery code\". You pick a new password there and get a new code. It doesn't work in the password box.")),
     btn(T("I've saved it"), async () => { closeDialog(); await then?.(); }, { class: "main" }));
-  stays = true;
+  stays = true; trail = []; $("dialog").querySelector(".back")?.remove();      // what came before it is done, and the old code no longer works
 }
 
 // A name, as close as a username can get to it.
@@ -489,7 +513,7 @@ function drawTop() {
 function leaveFirst() {
   if (!room?.s) return startWheel();
   openDialog(T("Leave this wheel?"), h("p", {}, T`You're on “${room.s.title}”. A new wheel opens in its place. This one stays under “Recent wheels”, and everyone else can go on with it.`),
-    room.s.me === room.s.host && room.s.people.length > 1 && h("p", { class: "small muted" }, T("You're its host. The others can take over after half a minute.")),
+    room.s.me === room.s.host && room.s.people.length > 1 && h("p", { class: "small muted" }, T`You're its host. The others can take over once you've been gone for ${plural(room.s.set.takeover, "minute")}.`),
     h("div", { class: "pair" }, btn(T("Stay here"), closeDialog), btn(T("Start a new wheel"), () => { closeDialog(); startWheel(); }, { class: "main" })));
 }
 
@@ -701,7 +725,7 @@ function makeWheel() {
 const siteOf = (link) => { try { return new URL(link).hostname.replace(/^www\./, ""); } catch { return "link"; } };
 // What comes with an item is one small button each, beside its name.
 const extras = (e) => (e.link || e.img) && h("span", { class: "extras" },
-  e.link && h("button", { type: "button", class: "extra", title: siteOf(e.link), "aria-label": T`Open the link of ${e.text}: ${siteOf(e.link)}`, "aria-haspopup": "dialog", "data-key": "l" + e.id, onclick: () => leaveDialog(e) }, icon("link")),
+  e.link && h("button", { type: "button", class: "extra", title: siteOf(e.link), "aria-label": T`Open the link of ${e.text}: ${siteOf(e.link)}`, "aria-haspopup": "dialog", "data-key": "l" + e.id, onclick: () => leaveDialog(e) }, icon("out")),
   e.img && h("button", { type: "button", class: "extra", title: T("See the picture"), "aria-label": T`See the picture: ${e.text}`, "aria-haspopup": "dialog", "data-key": "i" + e.id, onclick: () => openDialog(e.text, h("img", { class: "bigpic", src: roomPic(e.img), alt: e.text })) }, icon("pic")));
 // Before a link opens: where it goes, and what is there if that site says so. It opens in a tab of its own, so the wheel stays where it is.
 function leaveDialog(e) {
@@ -709,7 +733,7 @@ function leaveDialog(e) {
   openDialog(T("Open another website?"),
     h("p", {}, T("You're about to leave for "), h("b", { translate: "no" }, siteOf(e.link)), T(". It opens in a new tab, and this wheel stays open here.")), look,
     h("p", { class: "small muted address", translate: "no" }, e.link),
-    h("div", { class: "pair" }, btn(T("Go back"), closeDialog), h("a", { class: "button main", href: e.link, target: "_blank", rel: "noopener noreferrer", onclick: () => closeDialog() }, T("Open it"))));
+    h("div", { class: "pair" }, btn(T("Go back"), closeDialog), h("a", { class: "button main", href: e.link, target: "_blank", rel: "noopener noreferrer", onclick: () => closeDialog() }, h("span", {}, T("Open it"), " ", icon("out")))));
   const none = () => look.replaceChildren(h("p", { class: "small muted" }, T("No preview for this one.")));
   call(`room/${room.code}/peek/${e.id}`).then(p => {
     if (!p.title && !p.pic) return none();
@@ -849,7 +873,7 @@ addEventListener("pagehide", () => room?.ws?.close());
 
 function leaveSocket() {
   if (!room) return;
-  clearTimeout(room.retry); clearInterval(room.beat);
+  clearTimeout(room.retry); clearInterval(room.beat); clearInterval(room.tick);
   room.ui?.watch.disconnect(); room.ui?.sizer.disconnect(); room.ui?.dock.remove();
   const ws = room.ws; room = null; ws?.close();
 }
@@ -879,6 +903,7 @@ async function enterRoom(code, list) {
   };
   connect();
   r.beat = setInterval(() => { if (r.ws?.readyState === 1) r.ws.send("ping"); }, 30000);
+  r.tick = setInterval(() => document.querySelector("[data-key=claim]")?.count(), 1000);
   $("main").replaceChildren(h("p", { class: "muted" }, T("Opening the wheel…")));
 }
 
@@ -906,6 +931,7 @@ function receive(r, m) {
     return;
   }
   if (m.t !== "state") return;
+  m.s.takeAt = Date.now() + m.s.takeIn;
   if (r.spinning) { r.next = m.s; return; }
   if (r.s && r.held && JSON.stringify(m.s.slices) !== JSON.stringify(r.s.slices)) r.held = null;
   if (r.s && r.s.runoff?.join() !== m.s.runoff?.join()) r.held = null;
@@ -928,8 +954,8 @@ function buildRoom(r) {
   // What has to stay on one line is measured again when the page gets another width.
   let wide = 0;
   ui.fit = () => {
-    for (const el of ui.result.querySelectorAll("strong")) if (!r.spinning) fitLine(el, Math.min(48, innerWidth * 0.105), 22);
-    for (const el of ui.verdict.querySelectorAll("strong")) fitLine(el, Math.min(56, innerWidth * 0.11), 24);
+    for (const el of ui.result.querySelectorAll("strong")) if (!r.spinning) fitLine(el, Math.min(42, innerWidth * 0.1), 21);
+    for (const el of ui.verdict.querySelectorAll("strong")) fitLine(el, Math.min(50, innerWidth * 0.105), 20);
     for (const el of ui.left.querySelectorAll(".about[aria-expanded=false]")) { const words = el.firstChild; el.classList.toggle("whole", !words.textContent.includes("\n") && words.scrollWidth <= words.clientWidth + 1); }
   };
   ui.sizer = new ResizeObserver(() => { if ($("main").clientWidth !== wide) { wide = $("main").clientWidth; ui.fit(); } });
@@ -978,6 +1004,14 @@ function drawChat(r, jump) {
 const titleBar = (r) => { if (r.s) document.title = `${r.unread ? `(${r.unread}) ` : ""}${r.s.title} · ${NAME}`; };
 
 const sectionTitle = (text) => h("h2", {}, text);
+
+// The host is gone: this button counts down until someone else can take over. The server keeps the time; the page only shows it.
+function takeOver(r) {
+  const b = btn("", () => send({ t: "claim" }), { "data-key": "claim" });
+  b.count = () => { const left = Math.ceil((r.s.takeAt - Date.now()) / 1000); b.disabled = left > 0; b.textContent = left > 0 ? T`Take over as host in ${`${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`}` : T("Take over as host"); };
+  b.count();
+  return b;
+}
 
 function drawRoom(r) {
   const { s, ui } = r, host = s.me === s.host, name = (id) => s.people.find(p => p.id === id)?.name || T("someone who left");
@@ -1239,7 +1273,7 @@ function drawRoom(r) {
       listing && others.length > 0 && h("div", { class: "row tight" }, pie(), h("span", { role: "status" }, T`${others.length - waiting.length} of ${others.length} ready`)),
       listing && h("div", { class: "row tight wayon" }, btn(step.label, () => step.go(), { class: "next grow" + (step.main ? " main" : ""), disabled: !!step.off, "data-key": "go" })),
       listing && host && h("p", { class: "small muted wayon-note" }, inPlay.length < 2 ? T("The wheel needs at least two items.") : hand ? T("This closes the items for everyone and shows the odds.") : T("This ends the voting for everyone and shows the odds.")),
-      s.hostGone && !host && btn(T("Take over as host"), () => send({ t: "claim" }))].filter(Boolean));
+      s.hostGone && !host && takeOver(r)].filter(Boolean));
     // The menu hangs under the tag that was pressed, and stays inside the column.
     const menu = ui.side.querySelector(".person"), tag = menu && ui.side.querySelector(`[data-key="who${r.who}"]`);
     if (menu) { menu.style.top = `${tag.offsetTop + tag.offsetHeight + 6}px`; menu.style.left = `${Math.max(0, Math.min(tag.offsetLeft, menu.parentElement.clientWidth - menu.offsetWidth))}px`; }
@@ -1287,7 +1321,7 @@ function mixDialog(then) {
 // The controls for a wheel's settings, for this wheel or for new ones. `set(key, value)` is told about each change.
 function ruleBoxes(now, set) {
   const on = (key) => (e) => set(key, e.target.type === "checkbox" ? e.target.checked : e.target.value);
-  const pick = (key, label, options, more) => h("label", {}, label, more && h("span", { class: "small muted under" }, more), h("select", { onchange: on(key), "data-key": "s" + key }, options.map(([v, t]) => h("option", { value: v, selected: now[key] === v }, t))));
+  const pick = (key, label, options, more) => h("label", {}, label, more && h("span", { class: "small muted under" }, more), h("select", { onchange: (e) => set(key, options[e.target.selectedIndex][0]), "data-key": "s" + key }, options.map(([v, t]) => h("option", { value: v, selected: now[key] === v }, t))));
   // On or off is a switch. One of two things is two buttons side by side, both in sight. Only three or more get a menu.
   const tick = (key, label, more) => h("label", { class: "check" }, h("input", { type: "checkbox", role: "switch", checked: now[key], onchange: on(key), "data-key": "s" + key }), h("span", {}, label, more && h("span", { class: "small muted under" }, more)));
   const either = (key, label, options) => h("div", { role: "group", "aria-label": label }, h("span", { class: "lab" }, label), h("div", { class: "either" }, options.map(([v, t]) => btn(t, () => { if (now[key] !== v) set(key, v); }, { "aria-pressed": String(now[key] === v), "data-key": "s" + key + v }))));
@@ -1295,6 +1329,7 @@ function ruleBoxes(now, set) {
   return [
     either("spinBy", T("Who can spin"), [["host", T("Only the host")], ["any", T("Anyone who's ready")]]),
     tick("dropWinners", T("Take each winner off the wheel after it's picked")),
+    pick("takeover", T("Let someone else take over as host after"), [1, 5, 10, 30, 60].map(n => [n, plural(n, "minute")]), T("Counted from when the host is gone. It starts again when they come back.")),
     either("mode", T("What sets the odds"), [["votes", T("Votes")], ["hand", T("The host, by hand")]]),
     h("div", { class: "stack belongs" }, now.mode === "votes" ? [
       pick("strength", T("Vote multiplier"), [["gentle", "1.5×"], ["normal", "2×"], ["strong", "3×"]], T("How much one vote moves the odds, up or down.")),

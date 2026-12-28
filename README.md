@@ -60,7 +60,7 @@ Every item starts at weight 1. `weight = (1 + s × ups) / (1 + s × downs)`, and
 
 ## Wheel settings (host)
 
-Votes or odds set by hand (0.25× to 10×, for solo wheels) · how much a vote counts · voting on your own items (off; always on while you're alone) · who can spin (only the host; or anyone who's ready) · take winners off the wheel (off) · pass on hosting or remove someone. If the host is gone for 30 seconds, someone else can take over. Every setting can be changed mid-game.
+Votes or odds set by hand (0.25× to 10×, for solo wheels) · how much a vote counts · voting on your own items (off; always on while you're alone) · who can spin (only the host; or anyone who's ready) · take winners off the wheel (off) · pass on hosting or remove someone. Once the host has been gone for 10 minutes (or 1, 5, 30 or 60: a setting), someone else can take over; until then their button counts down. Every setting can be changed mid-game.
 
 **For new wheels.** "Wheel default settings", behind your name, sets what every wheel you start begins with. A wheel's own settings can be made the usual ones with "Start my next wheels like this". A wheel without a name gets a random one ("Wheel Mango"), and the host can change it. Kept with the person, so an account has them on every device.
 
