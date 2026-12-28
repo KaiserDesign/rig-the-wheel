@@ -1,4 +1,4 @@
-// The feedback module, version 2.2, server side (updating: UPDATE.md). It stands on its own: it knows nothing about the site it is in.
+// The feedback module, version 2.3, server side (updating: UPDATE.md). It stands on its own: it knows nothing about the site it is in.
 // The site says who is there and lends its database; INSTALL.md shows how, and example/server.mjs does it.
 //
 //   feedback(host, body)   answers the page: the list without a body, an action with one. Returns a Response.
@@ -25,8 +25,8 @@
 
 import { STANDARD, change, settingsOf } from "./settings.js";
 
-export const VERSION = "2.2";
-const ANSWER = 600, ADMIN_TEXT = 2000, TOPIC = 40, GROUPED = 50, SHOWN = 200, DAY = 86400, LOGGED = 5000, LINES = 25, VOTES_A_DAY = 200;
+export const VERSION = "2.3";
+const ANSWER = 600, ADMIN_TEXT = 2000, TOPIC = 40, GROUPED = 50, SHOWN = 5000, DAY = 86400, LOGGED = 5000, LINES = 20, VOTES_A_DAY = 200;
 
 const now = () => Math.floor(Date.now() / 1000);
 const newId = () => [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, "0")).join("");
@@ -60,7 +60,7 @@ async function board({ db, me, more, logins, names, github, set }) {
   const rows = (await db.prepare(`${votesOn()} SELECT ${POST}, COALESCE(d.pinned, 0) AS pinned, COALESCE(d.archived, 0) AS archived, COALESCE(d.topic, '') AS topic, ${COUNTS}
     FROM feedback f LEFT JOIN feedback_no k ON k.post = f.id LEFT JOIN feedback_desk d ON d.post = f.id LEFT JOIN votes v ON v.post = f.id
     WHERE COALESCE(d.under, '') = '' AND (?2 OR (${OPEN} AND COALESCE(d.archived, 0) = 0) OR f.user = ?1)
-    GROUP BY f.id ORDER BY f.waiting DESC, pinned DESC, ${rank} DESC, f.ts DESC LIMIT ?3`).bind(id, all, admin ? 5000 : SHOWN).all()).results;
+    GROUP BY f.id ORDER BY f.waiting DESC, pinned DESC, ${admin ? "" : `${rank} DESC, `}f.ts DESC LIMIT ?3`).bind(id, all, SHOWN).all()).results;      // of more than that, the desk gets the newest
   const posts = rows.map(p => ({ ...tidy(p), more: [] })), at = new Map(posts.map(p => [p.id, p]));
   const below = (await db.prepare(`SELECT ${POST}, d.under, d.topic, ${COUNTS} FROM feedback f LEFT JOIN feedback_no k ON k.post = f.id JOIN feedback_desk d ON d.post = f.id LEFT JOIN feedback_votes v ON v.post = f.id
     WHERE d.under <> '' AND (?2 OR (${OPEN}) OR f.user = ?1) GROUP BY f.id ORDER BY f.ts LIMIT 5000`).bind(id, all).all()).results;

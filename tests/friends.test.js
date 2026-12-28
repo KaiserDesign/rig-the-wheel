@@ -69,10 +69,8 @@ await ana.do("invite", { id: cyId, room: two }); await cy.do("drop", { id: (awai
 
 // --- the username ---
 const was = bo.login, now = "new" + was;
-assert.equal((await bo.api("rename", { login: now, old: key("b"), key: key("c") })).status, 403); assert.equal((await bo.api("rename", { login: ana.login, old: key("a"), key: key("c") })).error, "taken"); assert.equal((await bo.api("rename", { login: "x", old: key("a"), key: key("c") })).error, "bad_login"); assert.equal((await guest.api("rename", { login: now, old: key("a"), key: key("c") })).status, 403);
-const re = await bo.api("rename", { login: now.toUpperCase(), old: key("a"), key: key("c") }); assert.deepEqual([re.status, re.login, re.name], [200, now, "Bo"]); ok("a username changes only with the right password, to one that's free");
-assert.equal((await new Person().api("login", { login: was, key: key("a") })).status, 403); const back = new Person(); assert.equal((await back.api("login", { login: now, key: key("c") })).status, 200); assert.deepEqual(names((await back.people()).friends), ["Ana"]); ok("the new one logs in, the old one doesn't, and friends stay");
-assert.equal((await new Person().api("reset", { login: now, code: bo.made.recovery, key: key("d") })).status, 200); ok("the recovery code still works after the change");
+assert.equal((await bo.api("rename", { login: now, old: key("a"), key: key("c") })).status, 404); ok("a username can't be changed any more");
+assert.equal((await new Person().api("reset", { login: was, code: bo.made.recovery, key: key("d") })).status, 200); ok("the recovery code still works");
 
 // --- gone means gone ---
 await ana.api("forget", {}); for (const p of [cy, eve]) { const l = await p.people(); assert.ok(![...l.friends, ...l.asks, ...l.sent].some(x => x.name === "Ana")); } ok("deleting an account takes it off everyone's lists");

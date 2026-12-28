@@ -1,15 +1,24 @@
 // The vote math, and how a wheel is cut. No storage, no network: tests import this file directly.
 //
-//   weight = (1 + s * up) / (1 + s * down)      s = how much one vote counts (STRENGTH)
+//   weight = (1 + s * up) / (1 + s * down)      s = how much one vote counts (STRENGTH): one upvote is 1.5x, 2x or 3x, one downvote 1/1.5, 1/2 or 1/3
 //
 // At normal strength: no votes 1x, one up 2x, two up 3x, one down 1/2, two down 1/3.
 // One up and one down cancel out. No number of downvotes reaches zero, so nothing is ever impossible.
+// Between two people who disagree about an item, `harder` makes the downvote count double: nothing can be dropped there, so it says more.
 
 export const STRENGTH = { gentle: 0.5, normal: 1, strong: 2 };
 
-export const weightOf = (up, down, strength = "normal") => {
+export const weightOf = (up, down, strength = "normal", harder = 1) => {
   const s = STRENGTH[strength] ?? 1;
-  return (1 + s * up) / (1 + s * down);
+  return (1 + s * up) / (1 + s * harder * down);
+};
+
+// When votes take an item off the wheel: more than half of the people here voted against it ("half"), everyone but whoever added it ("all"), or never.
+// It takes three people: with two, one vote would decide for both.
+export const DROPS = ["half", "all", "never"], DROP_FROM = 3;
+export const drops = (rule, here, adder, votes) => {
+  const against = here.filter(p => votes[p] < 0), rest = here.filter(p => p !== adder);
+  return here.length >= DROP_FROM && (rule === "half" ? against.length * 2 > here.length : rule === "all" && rest.every(p => votes[p] < 0));
 };
 
 // A random number from 0 up to (not including) 1, from the system's secure source.
@@ -64,5 +73,5 @@ export const rules = (v) => ({
   mode: v?.mode === "hand" ? "hand" : "votes",
   strength: Object.hasOwn(STRENGTH, v?.strength ?? "") ? v.strength : "normal",
   spinBy: v?.spinBy === "any" ? "any" : "host",
-  ownVotes: v?.ownVotes === true, dropWinners: v?.dropWinners === true, dropOuts: v?.dropOuts === true,
+  ownVotes: v?.ownVotes === true, dropWinners: v?.dropWinners === true, drop: DROPS.includes(v?.drop) ? v.drop : "half",
 });

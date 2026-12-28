@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { weightOf, cutWheel, land, random } from "../src/odds.js";
+import { drops, weightOf, cutWheel, land, random } from "../src/odds.js";
 
 const shares = (sl) => sl.reduce((m, s) => ({ ...m, [s.e]: (m[s.e] || 0) + s.f }), {});
 
@@ -13,6 +13,16 @@ test("votes move the weight the way they should", () => {
   for (const s of ["gentle", "normal", "strong"]) for (let n = 0; n < 50; n++) {
     assert.ok(weightOf(n + 1, 2, s) > weightOf(n, 2, s));
     assert.ok(weightOf(2, n + 1, s) < weightOf(2, n, s) && weightOf(0, n + 1, s) > 0);
+  }
+});
+
+test("a downvote counts double where two people disagree", () => { assert.equal(weightOf(0, 1, "normal", 2), 1 / 3); assert.equal(weightOf(1, 0, "normal", 2), 2); });
+
+test("an item is dropped by more than half, from three people on", () => {
+  const votes = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => ["p" + (i + 1), -1])), here = (n) => Array.from({ length: n }, (_, i) => "p" + i);
+  for (let n = 1; n <= 12; n++) for (let against = 0; against < n; against++) {
+    assert.equal(drops("half", here(n), "p0", votes(against)), n >= 3 && against > n / 2, `${against} of ${n}`);
+    assert.equal(drops("all", here(n), "p0", votes(against)), n >= 3 && against === n - 1); assert.equal(drops("never", here(n), "p0", votes(against)), false);
   }
 });
 

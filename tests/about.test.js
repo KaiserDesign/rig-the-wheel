@@ -23,8 +23,8 @@ try {
   await write(guest, "text", "Lucali"); await guest.press("+ Description"); assert.equal((await left(guest, "about")).n, "300"); await write(guest, "about", long); assert.equal((await left(guest, "about")).n, String(300 - long.length)); assert.ok(await guest.fits()); await guest.shot("about-writing");
   await submit(guest); assert.ok(await host.says("thin crust at Lucali")); assert.equal((await left(guest, "text")).n, "50"); assert.ok(!await guest.run(`return document.querySelector(".compose [name=about]").checkVisibility();`)); pass("a guest adds a description, everyone sees it, and the form starts again empty");
 
-  const shown = (t) => t.run(`const b = document.querySelector(".about"), s = b.querySelector("span"); return { open: b.getAttribute("aria-expanded"), cut: s.scrollHeight > s.clientHeight + 1, lines: Math.round(s.clientHeight / parseFloat(getComputedStyle(s).lineHeight)) };`);
-  assert.deepEqual(await shown(guest), { open: "false", cut: true, lines: 2 }); await guest.run(`document.querySelector(".about").click(); return 1;`); await wait(200);
+  const shown = (t) => t.run(`const b = document.querySelector(".about"), s = b.querySelector("span"); return { open: b.getAttribute("aria-expanded"), cut: s.scrollWidth > s.clientWidth + 1, lines: Math.round(s.clientHeight / parseFloat(getComputedStyle(s).lineHeight)) };`);
+  assert.deepEqual(await shown(guest), { open: "false", cut: true, lines: 1 }); await guest.run(`document.querySelector(".about").click(); return 1;`); await wait(200);
   let s = await shown(guest); assert.ok(s.open === "true" && !s.cut && s.lines > 2); await host.add("Ramen"); s = await shown(guest); assert.ok(s.open === "true" && !s.cut); await guest.shot("about-open"); assert.ok(await guest.fits()); for (const t of [guest, host]) assert.deepEqual(await apart(t), []); pass("two lines show, a tap opens the rest, and it stays open when the list changes");
 
   await host.add("The Cheesecake Factory"); await host.add("Spirited Away and Totoro"); await guest.press("Edit"); assert.equal(await guest.run(`return document.querySelector("dialog [name=about]").value;`), long);

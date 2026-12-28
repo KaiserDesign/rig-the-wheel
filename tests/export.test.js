@@ -12,7 +12,7 @@ test("nobody's option can run as a formula", () => { for (const t of ["=1+1", "+
 test("plain lines paste back into a new list", () => assert.equal(toText({ items: [{ text: "A" }, { text: "B, C" }] }), "A\nB, C"));
 test("a list's name makes a file name every system takes", () => assert.deepEqual(["Fri/Sat: food?", "...", "寿司"].map(fileName), ["Fri Sat food.csv", "list.csv", "寿司.csv"]));
 test("settings: anything unknown becomes the usual", () => {
-  const usual = { mode: "votes", strength: "normal", spinBy: "host", ownVotes: false, dropWinners: false, dropOuts: false };
+  const usual = { mode: "votes", strength: "normal", spinBy: "host", ownVotes: false, dropWinners: false, drop: "half" };
   for (const v of [null, undefined, "x", [], { mode: "x", strength: "constructor", spinBy: 1, ownVotes: "yes", more: 1 }]) assert.deepEqual(rules(v), usual);
-  assert.deepEqual(rules({ mode: "hand", strength: "strong", spinBy: "any", ownVotes: true, dropWinners: true, dropOuts: true }), { mode: "hand", strength: "strong", spinBy: "any", ownVotes: true, dropWinners: true, dropOuts: true });
+  const other = { mode: "hand", strength: "strong", spinBy: "any", ownVotes: true, dropWinners: true, drop: "never" }; assert.deepEqual(rules({ ...other, dropOuts: true }), other);
 });

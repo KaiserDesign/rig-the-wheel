@@ -7,13 +7,14 @@
 //
 // Passwords never reach the server. The page stretches them (PBKDF2, 600,000 rounds) and sends the result,
 // which is mixed with a per-person salt and a server secret before it is stored.
-import { Room, Shelf, clean, cleanLink } from "./room.js";
+import { Room, Shelf, clean, cleanLink, cleanText } from "./room.js";
 import { addressOf, HEX64, LOGIN, ROOM, fail, json, letters, limited, mac, now, rand, roomOf, same } from "./common.js";
 import { claim, feedback, forget as forgetFeedback } from "./feedback.js";
 import { github } from "./feedback-github.js";
 import { count, isMaker, numbers, oops } from "./maker.js";
 import { friend, linkOwner, met, past, people } from "./friends.js";
 import { rules } from "./odds.js";
+import { preview, previewPic } from "./preview.js";
 export { Room, Shelf };
 
 const DAY = 86400;
@@ -95,7 +96,8 @@ async function api(req, env, url) {
     if (path === "rooms") {
       const r = user ? await env.DB.prepare("SELECT room, title, ts FROM visits WHERE user = ? AND ts > ? ORDER BY ts DESC LIMIT 30").bind(user.id, now() - 30 * DAY).all() : { results: [] };
       const seen = await Promise.all(r.results.map(v => roomOf(env, v.room).glimpse(user.id).catch(() => null)));      // null: gone, not theirs, or empty
-      return json({ rooms: r.results.map((v, i) => ({ ...v, ...seen[i] })).filter((v, i) => seen[i]).slice(0, 20) });
+      // The one they were last busy in comes first, not the one they opened last.
+      return json({ rooms: r.results.map((v, i) => ({ ...v, ...seen[i], ts: Math.max(v.ts, seen[i]?.at || 0) })).filter((v, i) => seen[i]).sort((a, b) => b.ts - a.ts).slice(0, 20) });
     }
     if (path === "feedback") return say(req, env, url, user);
     if (path === "friends") return people(env, user);
@@ -107,6 +109,13 @@ async function api(req, env, url) {
     if (p) return showPic(!user ? null : p[1] ? await roomOf(env, p[1]).getPic(user.id, p[2]) : user.login ? await shelfOf(env, user.id).get(p[2]) : null);
     const o = path.match(/^room\/([a-z2-9]{8})\/options$/), had = o && user && await roomOf(env, o[1]).options(user.id);
     if (o) return had ? json(had) : fail("no_room", 404);
+    const l = path.match(/^room\/([a-z2-9]{8})\/peek\/([0-9a-f]{10})(\/pic)?$/);
+    if (l) {
+      const link = user && await roomOf(env, l[1]).linkOf(user.id, l[2]);
+      if (!link) return fail("not_found", 404);
+      if (await limited(req, env, "preview", 200)) return fail("slow_down", 429);
+      return l[3] ? showPic(await previewPic(link)) : json(await preview(link));
+    }
     const m = path.match(/^room\/([^/]+)(\/ws)?$/);
     if (m) {
       if (!ROOM.test(m[1])) return fail("no_room", 404);
@@ -121,7 +130,7 @@ async function api(req, env, url) {
   if (raw.length > MAX.body) return fail("too_big", 413);
   let b; try { b = JSON.parse(raw); } catch { return fail("bad_request"); }
   if (!b || typeof b !== "object") return fail("bad_request");
-  const all = { feedback: say, oops: (req, env, url, u, b) => oops(req, env, b), name: setName, remember, forget, signup, login, reset, logout, room: newRoom, list: saveList, unlist: dropList, bring: bringPics, return: comeBack, rename, recode, friend, prefs: savePrefs };
+  const all = { feedback: say, oops: (req, env, url, u, b) => oops(req, env, b), name: setName, remember, forget, signup, login, reset, logout, room: newRoom, list: saveList, unlist: dropList, bring: bringPics, return: comeBack, absent, recode, friend, prefs: savePrefs };
   return Object.hasOwn(all, path) ? all[path](req, env, url, user, b) : fail("not_found", 404);
 }
 
@@ -258,19 +267,6 @@ async function reset(req, env, url, u, b) {
   return json({ ...me(a), recovery: code, ...moved }, 200, { "set-cookie": await openSession(env, url, a.id, true) });
 }
 
-// A new username. The page mixes the username into the stretched password, so it sends that again, made with the new one.
-async function rename(req, env, url, u, b) {
-  const name = String(b.login || "").trim().toLowerCase();
-  if (!u?.login) return fail("account_first", 403);
-  if (!LOGIN.test(name)) return fail("bad_login");
-  if (!HEX64.test(b.old || "") || !HEX64.test(b.key || "")) return fail("bad_request");
-  if (await limited(req, env, "login-name", 15, u.login)) return fail("slow_down", 429);
-  if (!same(await mac(env, "pass", u.salt, b.old), u.pass)) return fail("wrong_password", 403);
-  if (name !== u.login && await env.DB.prepare("SELECT 1 FROM users WHERE login = ?").bind(name).first()) return fail("taken", 409);
-  try { await env.DB.prepare("UPDATE users SET login = ?, pass = ? WHERE id = ?").bind(name, await mac(env, "pass", u.salt, b.key), u.id).run(); }
-  catch (e) { if (/UNIQUE/i.test(String(e))) return fail("taken", 409); throw e; }
-  return json(me({ ...u, login: name }));
-}
 
 // A new recovery code for someone who lost theirs but still knows the password. The old code stops working.
 async function recode(req, env, url, u, b) {
@@ -286,11 +282,12 @@ async function recode(req, env, url, u, b) {
 // ---- the settings someone's new wheels start with ----
 
 async function startOf(env, u) {
-  const saved = u && await env.DB.prepare("SELECT start FROM prefs WHERE user = ?").bind(u.id).first("start");
+  // Guests don't keep settings: every wheel of theirs starts the usual way.
+  const saved = u?.login && await env.DB.prepare("SELECT start FROM prefs WHERE user = ?").bind(u.id).first("start");
   return rules(saved ? JSON.parse(saved) : null);
 }
 async function savePrefs(req, env, url, u, b) {
-  if (!u) return fail("no_name", 403);
+  if (!u?.login) return fail("account_first", 403);
   const start = rules(b.start);
   await env.DB.prepare("INSERT INTO prefs (user, start) VALUES (?, ?) ON CONFLICT (user) DO UPDATE SET start = excluded.start").bind(u.id, JSON.stringify(start)).run();
   return json({ start });
@@ -310,7 +307,7 @@ async function saveList(req, env, url, u, b) {
     const text = clean(it?.text, MAX.text), key = text.toLocaleLowerCase(), w = Number(it?.w);
     if (!text || seen.has(key) || items.length >= MAX.items) continue;
     seen.add(key);
-    const link = it.link ? cleanLink(it.link) : null, about = clean(it.about, MAX.about), item = { text, ...(about ? { about } : {}), ...(w >= 0.25 && w <= 10 && w !== 1 ? { w } : {}), ...(link ? { link } : {}) };
+    const link = it.link ? cleanLink(it.link) : null, about = cleanText(it.about, MAX.about), item = { text, ...(about ? { about } : {}), ...(w >= 0.25 && w <= 10 && w !== 1 ? { w } : {}), ...(link ? { link } : {}) };
     items.push(item);
     if (it.img) pics.push([item, it.img]);
   }
@@ -409,6 +406,24 @@ async function comeBack(req, env, url, u, b) {
   if (no) return fail(no, no === "still_here" ? 409 : 404);
   // Someone who only voted on feedback so far has no name of their own yet.
   if (u && !u.name) { await env.DB.prepare("UPDATE users SET name = ? WHERE id = ?").bind(was.name, u.id).run(); u = { ...u, name: was.name }; }
+  return json(me(u || { name: was.name }), 200, u ? {} : { "set-cookie": await openSession(env, url, id, false) });
+}
+
+// Someone who isn't on this wheel yet: which people were, without an account, and aren't there now. Picking one of them takes that place back.
+async function absent(req, env, url, u, b) {
+  if (!ROOM.test(b.code || "")) return fail("no_room", 404);
+  if (await (b.id ? limited(req, env, "return", 60) : limited(req, env, "peek", 600))) return fail("slow_down", 429);
+  const room = roomOf(env, b.code), r = await room.absent(u?.id);
+  if (!r) return fail("no_room", 404);
+  const ids = r.away.map(p => p.uid), known = new Set(ids.length ? (await env.DB.prepare("SELECT id FROM users WHERE login IS NOT NULL AND id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)).all()).results.map(x => x.id) : []);
+  const away = r.away.filter(p => !known.has(p.uid)).map(({ id, name }) => ({ id, name }));
+  if (!b.id) return json({ seated: r.seated, away });
+  const was = away.find(p => p.id === b.id);
+  if (!was) return fail("still_here", 409);
+  const id = u?.id || await newUser(env, was.name), no = await room.takeSeat(b.id, id);
+  if (no) return fail(no, no === "still_here" ? 409 : 404);
+  // A guest goes by the name they picked from then on. An account keeps its own.
+  if (u && !u.login && u.name !== was.name) { await env.DB.prepare("UPDATE users SET name = ? WHERE id = ?").bind(was.name, u.id).run(); u = { ...u, name: was.name }; }
   return json(me(u || { name: was.name }), 200, u ? {} : { "set-cookie": await openSession(env, url, id, false) });
 }
 

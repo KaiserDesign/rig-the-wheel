@@ -2,20 +2,24 @@
 // never trusted from the page. A room deletes itself, pictures included, 30 days after its last change.
 import { DurableObject } from "cloudflare:workers";
 import { say } from "../public/words.js";
-import { STRENGTH, weightOf, cutWheel, land, rules } from "./odds.js";
+import { DROPS, STRENGTH, drops, weightOf, cutWheel, land, rules } from "./odds.js";
 import { letters } from "./common.js";
 
 const DAY = 86400e3;
-const LIMITS = { people: 50, entries: 200, perPerson: 60, text: 80, about: 300, title: 60, name: 24, spins: 100, keepDays: 30, sockets: 5, pics: 100, link: 600, say: 300, chat: 200, aloneVotes: 5 };
+const LIMITS = { people: 50, entries: 200, perPerson: 60, text: 80, about: 300, lines: 20, title: 60, name: 24, spins: 100, keepDays: 30, sockets: 5, pics: 100, link: 600, say: 300, chat: 200, aloneVotes: 5 };
 // A new wheel gets a name of its own, so several of them can be told apart. Its host can change it.
 const NAMES = "Acorn Avocado Bagel Bamboo Banjo Biscuit Bonsai Breeze Cactus Canyon Cashew Cello Cinnamon Clover Comet Coral Cricket Dolphin Domino Dumpling Ember Falcon Fern Fiddle Firefly Gecko Ginger Glacier Harbor Hazel Heron Juniper Kettle Kiwi Koala Lantern Lemon Lichen Magnet Mango Maple Marble Meteor Mocha Nectar Noodle Nutmeg Orbit Otter Panda Papaya Pebble Pepper Pickle Pigeon Pretzel Puffin Pumpkin Quartz Raccoon Radish Rocket Saffron Saturn Sesame Sparrow Sprout Tango Teapot Thistle Toffee Tulip Turnip Velvet Waffle Walnut Willow Yodel Zebra Zigzag".split(" ");
 const newTitle = () => "Wheel " + NAMES[crypto.getRandomValues(new Uint32Array(1))[0] % NAMES.length];
 const SPIN_MS = 6000;       // how long the page's animation runs; no second spin until it is over
 const HOST_GONE_MS = 30000; // after this long without the host, someone else may take over
 const AWAKE_MS = 90000;     // a page sends a signal every 30 seconds, or once a minute from a hidden tab
+const LEFT_MS = 10000;      // a page that is only loaded again is back within this, so the log doesn't say they left
 
 export const clean = (s, max) =>
   String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, " ").replace(/\s+/g, " ").trim().slice(0, max).trim();
+// The same for a text of several lines: its line breaks stay, never more than one empty line in a row.
+export const cleanText = (s, max, lines = LIMITS.lines) =>
+  String(s ?? "").replace(/\r\n?/g, "\n").split("\n").map(l => clean(l, max)).join("\n").replace(/\n{3,}/g, "\n\n").trim().split("\n").slice(0, lines).join("\n").slice(0, max).trim();
 // A web address people can safely be sent to, or null. "zippos.com" becomes "https://zippos.com/".
 export const cleanLink = (v) => {
   const s = String(v ?? "").trim();
@@ -41,14 +45,15 @@ export class Room extends DurableObject {
     ctx.blockConcurrencyWhile(async () => {
       this.s = (await ctx.storage.get("s")) ?? null;
       this.chat = (await ctx.storage.get("chat")) ?? [];
-      if (this.s && !this.s.claims) {     // a room made by version 1
-        Object.assign(this.s, { claims: [], pics: {}, runoff: null });
+      if (this.s && !this.s.pics) {     // a room made by version 1
+        Object.assign(this.s, { pics: {}, runoff: null });
         for (const p of Object.values(this.s.people)) { p.ready = !!p.done; p.k ??= hexId(16); delete p.done; }
       }
       // Until 1.8 voting was a stage of its own, and could be skipped: skipped votes didn't count, and there is no such state any more.
       if (this.s?.stage === "vote") this.s.stage = "add";
       if (this.s?.even) { if (this.s.stage === "spin") for (const e of this.s.entries) e.votes = {}; delete this.s.even; }
-      if (this.s) delete this.s.asks;     // until 1.9 people could send the host late requests
+      if (this.s) { delete this.s.asks; delete this.s.claims; this.s.wants ??= []; }     // asks: until 1.9; claims, "I was here before": until 1.11
+      if (this.s && !this.s.set.drop) this.s.set = rules(this.s.set);                    // until 1.11 the host was asked whether to drop an item
     });
   }
 
@@ -62,8 +67,9 @@ export class Room extends DurableObject {
       set: rules(set),
       people: { [pid]: seat(uid, clean(name, LIMITS.name) || "Host") },
       banned: [], gone: {}, entries: [], slices: [], spins: [], final: null,
-      claims: [], pics: {}, runoff: null, mix: null, last: Date.now(), ...(list ? { saved: [list], before } : {}),
+      wants: [], pics: {}, runoff: null, mix: null, last: Date.now(), ...(list ? { saved: [list], before } : {}),
     };
+    this.log(say`${this.s.people[pid].name} started this wheel.`);
     await this.save();
     return true;
   }
@@ -86,10 +92,13 @@ export class Room extends DurableObject {
       pid = this.s.gone[uid] || newId();   // someone coming back is the same person, votes and all
       delete this.s.gone[uid];
       this.s.people[pid] = seat(uid, name);
+      this.log(say`${name} joined.`);
       this.joined(pid);
     } else {
       this.s.people[pid].name = name;
+      if (this.s.people[pid].left) { delete this.s.people[pid].left; this.log(say`${name} is back.`); }
     }
+    this.s.people[pid].at = Date.now();
     this.s.host ??= pid;
     this.s.code = req.headers.get("x-sway-room");      // a room doesn't know its own code otherwise
     if (pid === this.s.host) this.s.hostGone = 0;
@@ -113,6 +122,7 @@ export class Room extends DurableObject {
     if (!m || typeof m.t !== "string" || !Object.hasOwn(OPS, m.t)) return;
     try {
       const said = OPS[m.t].call(this, m, pid);
+      if (this.s.people[pid]) this.s.people[pid].at = Date.now();      // when they were last busy here, for the order of their recent wheels
       await this.save();
       if (m.t === "spin") this.sendSpin();
       if (m.t !== "say") this.sendAll();
@@ -130,8 +140,20 @@ export class Room extends DurableObject {
   async gone(ws) {
     const pid = ws.deserializeAttachment()?.pid;
     if (!this.s) return;
-    if (pid === this.s.host && !this.online(ws).has(pid)) { this.s.hostGone = Date.now(); await this.save(); }
+    if (this.s.people[pid] && !this.online(ws).has(pid)) {
+      this.s.people[pid].at = Date.now();
+      if (pid === this.s.host) this.s.hostGone = Date.now();
+      await this.save();
+      this.ctx.waitUntil(new Promise(r => setTimeout(r, LEFT_MS)).then(() => this.wentAway(pid)));
+    }
     this.sendAll(ws);
+  }
+  // Said in the log once it's sure that they didn't just load the page again.
+  async wentAway(pid) {
+    const p = this.s?.people[pid];
+    if (!p || p.left || this.online().has(pid)) return;
+    p.left = true; this.log(say`${p.name} left.`);
+    await this.save();
   }
 
   online(except) {
@@ -173,7 +195,9 @@ export class Room extends DurableObject {
     const msg = JSON.stringify({ t: "said", c: this.line(c) });
     for (const ws of this.ctx.getWebSockets()) try { ws.send(msg); } catch {}
   }
-  tell(text) { this.post(text.text ? { ...text } : { text }); }
+  tell(text, more) { this.post({ ...(text.text ? text : { text }), ...more }); }
+  // Kept in the log like everything else, but it doesn't pop up over what people are doing.
+  log(text) { this.tell(text, { q: 1 }); }
 
   async save() {
     this.s.last = Date.now();
@@ -205,6 +229,7 @@ export class Room extends DurableObject {
     await this.save();
     return { id };
   }
+  linkOf(uid, id) { return (this.s && this.seatOf(uid) && this.s.entries.find(e => e.id === id)?.link) || null; }
   async getPic(uid, id) { return this.s && this.seatOf(uid) && this.s.pics[id] ? (await this.ctx.storage.get("pic:" + id)) ?? null : null; }
   async dropPic(id) { delete this.s.pics[id]; await this.ctx.storage.delete("pic:" + id); }
 
@@ -228,6 +253,23 @@ export class Room extends DurableObject {
     this.sendAll();
     return null;
   }
+  // For someone new to this wheel: who was here and isn't now, in case that was them on another device. The host's place is never on it.
+  // Everyone in the wheel sees these names anyway; the worker takes out who has an account, since they come back by logging in.
+  absent(uid) {
+    if (!this.s || this.s.banned.includes(uid)) return null;
+    const online = this.online();
+    return { seated: !!uid && !!this.seatOf(uid), away: Object.entries(this.s.people).filter(([p]) => p !== this.s.host && !online.has(p)).map(([id, p]) => ({ id, name: p.name, uid: p.uid })) };
+  }
+  // They picked their old name. Everyone reads in the log that they came back from another device.
+  async takeSeat(id, uid) {
+    const p = this.s?.people[id];
+    if (!p || id === this.s.host || this.s.banned.includes(uid)) return "no_room";
+    if (this.online().has(id)) return "still_here";
+    this.moveInto(this.seatOf(uid), id, uid);
+    delete p.left; this.log(say`${p.name} is back, on another device.`);
+    await this.save(); this.sendAll();
+    return null;
+  }
   // Someone logged in: their seat now belongs to the account. If the account was here too, the two become one.
   async handOver(was, uid) {
     const s = this.s;
@@ -241,13 +283,13 @@ export class Room extends DurableObject {
     this.sendAll();
   }
   // One line for someone's list of recent wheels: who else is in it, what won, and what it waits for. Only for people who are in it themselves.
-  // A wheel nobody did anything with isn't worth a line: it takes a second person, two items, or an invitation that went out.
+  // A wheel nobody did anything with isn't worth a line: it takes a second person, an item, or an invitation that went out.
   glimpse(uid) {
     const s = this.s, pid = s && this.seatOf(uid);
     if (!pid) return null;
     const others = Object.entries(s.people).filter(([p]) => p !== pid).map(([, p]) => p.name), guests = Object.entries(s.people).filter(([p]) => p !== s.host).map(([, p]) => p);
-    if (!others.length && s.entries.length < 2 && !s.sent) return null;
-    return { title: s.title, with: others, won: s.stage === "spin" ? s.final?.text ?? s.spins.at(-1)?.text ?? null : null, stage: s.stage, options: s.entries.length,
+    if (!others.length && !s.entries.length && !s.sent) return null;
+    return { title: s.title, at: Math.floor((s.people[pid].at || 0) / 1000), with: others, won: s.stage === "spin" ? s.final?.text ?? s.spins.at(-1)?.text ?? null : null, stage: s.stage, options: s.entries.length,
       host: pid === s.host, by: s.people[s.host]?.name ?? null, ready: s.people[pid].ready, guests: guests.length, waiting: guests.filter(p => !p.ready).length };
   }
   // What was on it, to use again on another wheel. Pictures stay behind.
@@ -301,13 +343,15 @@ export class Room extends DurableObject {
       for (const p of Object.values(s.pics)) if (p.by === from) p.by = to;
       for (const c of this.chat) if (c.by === from) { c.by = to; this.chatChanged = true; }
       if (s.mix?.who === from) s.mix.who = to;
-      if (this.alone()) s.mix = null;
+      if (s.late === from) s.late = to;
+      for (const e of s.entries) if (e.offBy === from) e.offBy = to;
+      for (const w of s.wants) if (w.by.includes(from)) w.by = [...new Set(w.by.map(p => (p === from ? to : p)))];
+      if (this.alone()) s.mix = s.late = null;
       if (s.host === from) s.host = to;
       s.people[to].name = theirs.name;
       for (const ws of this.ctx.getWebSockets(from)) ws.close(4010, "your old place");   // the page reconnects by itself
       if (s.stage === "spin") this.cut();
     }
-    s.claims = s.claims.filter(c => c.from !== from && c.to !== to);
     if (s.host === to) s.hostGone = 0;
   }
 
@@ -322,12 +366,11 @@ export class Room extends DurableObject {
       entries: s.entries.map(e => ({
         id: e.id, text: e.text, about: e.about, link: e.link, img: e.img, by: e.by, off: !!e.off, won: !!e.won, hand: e.hand,
         mine: e.by === pid, my: e.votes[pid] || 0, can: this.canVote(e, pid),
-        ...(open ? { ...tally(e), w: this.weight(e), all: this.allIn(e), out: this.allOut(e), keep: !!e.keep } : {}),
+        ...(e.off ? { offBy: e.offBy, against: e.byVotes || null } : {}),
+        ...(open ? { ...tally(e), w: this.weight(e), all: this.allIn(e), split: !!e.split } : {}),
       })),
-      slices: open ? s.slices : this.preview(), runoff: s.runoff,
-
-      claims: s.claims.filter(c => c.from === pid || this.mayAnswer(c, pid, online)),
-      spins: s.spins, final: s.final,
+      slices: open ? s.slices : this.preview(), runoff: s.runoff, runs: open && this.runs(),
+      wants: s.wants, spins: s.spins, final: s.final,
       mix: s.mix?.who === pid ? { name: s.mix.name } : null,
     };
   }
@@ -348,21 +391,35 @@ export class Room extends DurableObject {
     const s = this.s, here = Object.keys(s.people);
     return here.length > 1 && s.set.mode === "votes" && !e.off && here.every(p => p === e.by ? !(e.votes[p] < 0) : e.votes[p] > 0);
   }
-  // The opposite: everyone here voted against it, whoever added it aside.
-  allOut(e) {
-    const s = this.s, rest = Object.keys(s.people).filter(p => p !== e.by);
-    return !this.alone() && rest.length > 0 && s.set.mode === "votes" && rest.every(p => e.votes[p] < 0);
-  }
-  // With the setting on, those sit out by themselves. If that would leave fewer than two items, all stay and the host decides.
+  // Votes can take an item off the wheel (the setting `drop`, in odds.js). If that would leave fewer than two items, all stay.
+  // What the host brought back in spite of the votes stays too.
   dropOuts() {
-    const s = this.s;
-    if (!s.set.dropOuts || s.stage !== "spin" || s.runoff) return;
-    const out = this.inPlay().filter(e => !e.keep && this.allOut(e));
-    if (!out.length || this.inPlay().length - out.length < 2) return;
-    for (const e of out) { e.off = true; e.byVotes = true; }
+    const s = this.s, here = Object.keys(s.people);
+    if (s.set.mode !== "votes" || s.stage !== "spin") return;
+    const out = this.inPlay().filter(e => !e.keep && drops(s.set.drop, here, e.by, e.votes));
+    if (!out.length) return;
+    if (this.inPlay().length - out.length < 2) return void this.tell("Most of you voted against so much that the wheel would be empty, so everything stays on it.");
+    for (const e of out) {
+      const n = here.filter(p => e.votes[p] < 0).length;
+      e.off = true; e.byVotes = { n, of: here.length };
+      this.tell(say`${e.text} is off the wheel: ${n} of ${here.length} voted against it.`);
+    }
+    for (const e of out) this.offRunoff(e.id);
     this.cut();
-    this.tell(out.length > 1 ? say`Everyone voted against ${out.length} items, so they sit this one out.` : say`Everyone voted against ${out[0].text}, so it sits this one out.`);
   }
+  // Two people who disagree about an item: marked as the voting closes, so someone who joins later doesn't move the wheel.
+  markSplits() {
+    const here = Object.keys(this.s.people);
+    for (const e of this.s.entries) { delete e.split; if (here.length === 2 && this.s.set.mode === "votes" && here.filter(p => e.votes[p] < 0).length === 1) e.split = true; }
+  }
+  // Whether a runoff could give another wheel than the one that is up: "few" (it needs two results, or items everyone wants), "same" or "yes".
+  runs() {
+    const on = this.onWheel().map(x => x.id), can = this.runnable().map(e => e.id);
+    return can.length < 2 ? "few" : can.length === 2 && on.length === 2 && can.every(id => on.includes(id)) ? "same" : "yes";
+  }
+  runnable() { return this.s.entries.filter(e => !e.off && (this.s.spins.some(x => x.e === e.id) || this.allIn(e))); }
+  // Something the others asked for has happened, or can't any more.
+  answered(what, id) { this.s.wants = this.s.wants.filter(w => w.what !== what || (id && w.id !== id)); }
   // From several votes for one item to one, up or down. True if that changed anything.
   single(who, which = () => true) {
     let changed = false;
@@ -371,10 +428,15 @@ export class Room extends DurableObject {
   }
   // Someone new sat down, so each item's votes from the person who was here alone become a single one, up or down.
   // The votes on their own items wait for an answer first: keep them, one for each item, or take them off.
+  // Once the wheel is up, nothing on it changes any more: then this waits until the list is open again.
   joined(pid) {
     const s = this.s, before = Object.keys(s.people).filter(p => p !== pid);
     if (before.length !== 1) return;
-    const [who] = before;
+    if (s.stage === "spin") { s.late = before[0]; return; }
+    this.meet(before[0], pid);
+  }
+  meet(who, pid) {
+    const s = this.s;
     const own = s.entries.filter(e => e.by === who && e.votes[who]);
     if (own.length && !s.set.ownVotes) {     // with that setting on, these votes are allowed anyway
       if (s.set.mode === "hand") for (const e of own) delete e.votes[who];       // votes don't count here, so there's nothing to ask
@@ -386,7 +448,7 @@ export class Room extends DurableObject {
   weight(e) {
     if (this.s.set.mode === "hand") return e.hand;
     const { up, down } = tally(e);
-    return weightOf(up, down, this.s.set.strength);
+    return weightOf(up, down, this.s.set.strength, e.split ? 2 : 1);
   }
   cut() { this.s.slices = this.s.stage === "spin" ? cutWheel(this.onWheel()) : []; }
   // While the list is open, the wheel shows what is on it, in the order it was added. Votes are secret, so every slice is the same size; odds set by hand aren't.
@@ -394,11 +456,9 @@ export class Room extends DurableObject {
     const hand = this.s.set.mode === "hand", list = this.inPlay(), all = list.reduce((n, e) => n + (hand ? e.hand : 1), 0);
     return list.map(e => ({ e: e.id, f: (hand ? e.hand : 1) / all }));
   }
-  // The host answers "I was here before"; if the host is the one missing, anyone else here can.
-  mayAnswer(c, pid, online = this.online()) { return pid !== c.from && (this.isHost(pid) || (!online.has(this.s.host) && online.has(pid))); }
 
   makeEntry(it, pid) {
-    const about = clean(it?.about, LIMITS.about), link = it?.link ? cleanLink(it.link) : null, img = this.s.pics[it?.img]?.by === pid ? it.img : null;
+    const about = cleanText(it?.about, LIMITS.about), link = it?.link ? cleanLink(it.link) : null, img = this.s.pics[it?.img]?.by === pid ? it.img : null;
     return { id: newId(), text: clean(it?.text, LIMITS.text), by: pid, votes: {}, hand: handWeight(it?.w), ...(about ? { about } : {}), ...(link ? { link } : {}), ...(img ? { img } : {}) };
   }
   taken(text, but) { return this.s.entries.some(e => e !== but && sameText(e.text, text)); }
@@ -419,24 +479,34 @@ export class Room extends DurableObject {
   // Two stages: "add", which is open for items and votes, and "spin".
   goTo(to) {
     const s = this.s, from = s.stage;
-    s.stage = to; s.runoff = null; s.final = null;      // the results so far stay in their list
+    s.stage = to; s.runoff = null; s.final = null; s.wants = [];      // the results so far stay in their list
+    if (to === "spin") { if (s.mix) this.takeOwn(s.mix.who); this.markSplits(); }      // nobody sees the wheel change after this
     if (to === "add") {
       for (const p of Object.values(s.people)) p.ready = false;
       // What the votes took off can be voted on again, and the host's "keep it" is asked anew.
-      for (const e of s.entries) { if (e.byVotes) e.off = false; delete e.byVotes; delete e.keep; }
-
+      for (const e of s.entries) { if (e.byVotes) e.off = false; delete e.byVotes; delete e.keep; delete e.split; }
     }
     this.cut();
     if (from !== to) this.tell(to === "add" ? "Back to adding and voting." : "Voting is closed. Here are the odds.");
     if (to === "spin") this.dropOuts();
+    // Somebody joined while the wheel was up, and until then one person was alone on it.
+    const who = s.late; delete s.late;
+    if (to === "add" && s.people[who] && !this.alone()) this.meet(who, Object.keys(s.people).find(p => p !== who));
+  }
+  // Someone's votes on their own items go: they said so, or never answered.
+  takeOwn(pid) {
+    const s = this.s;
+    s.mix = null;
+    for (const e of s.entries) if (e.by === pid) delete e.votes[pid];
+    this.tell(say`${s.people[pid].name} took their votes off their own items.`);
   }
   drop(pid) {
     const s = this.s;
     if (s.mix?.who === pid) { for (const e of s.entries) if (e.by === pid) delete e.votes[pid]; s.mix = null; this.cut(); }   // left without answering
     delete s.people[pid];
     if (this.alone()) s.mix = null;
-
-    s.claims = s.claims.filter(c => c.from !== pid && c.to !== pid);
+    for (const w of s.wants) w.by = w.by.filter(p => p !== pid);
+    s.wants = s.wants.filter(w => w.by.length);
     if (s.host === pid) {
       const online = this.online(), rest = Object.keys(s.people);
       s.host = rest.find(p => online.has(p)) || rest[0] || null;
@@ -466,6 +536,24 @@ const tally = (e) => {
 const hostOnly = (room, pid) => need(room.isHost(pid), "Only the host can do that.");
 const handWeight = (w) => Math.min(10, Math.max(0.25, Math.round((Number(w) || 1) * 4) / 4));
 const BAD_LINK = "That link doesn't look right. Paste the whole address.";
+// What people can ask of the host once the wheel is up, and the host's "not now".
+const ASKS = {
+  spin: [(who) => say`${who} asks for a spin.`, (who) => say`${who} says not now to a spin.`],
+  runoff: [(who) => say`${who} asks for a runoff.`, (who) => say`${who} says not now to a runoff.`],
+  add: [(who) => say`${who} asks to go back to adding and voting.`, (who) => say`${who} says not now to going back.`],
+  item: [(who, text) => say`${who} asks to bring back ${text}.`, (who, text) => say`${who} says not now to bringing back ${text}.`],
+};
+// What the log says when a setting changes.
+const TIMES = { gentle: "1.5×", normal: "2×", strong: "3×" };
+const CHANGED = {
+  title: (v) => say`This wheel is called ${v} now.`,
+  strength: (v) => say`Vote multiplier: ${TIMES[v]}.`,
+  spinBy: (v) => (v === "any" ? "Anyone who's ready can spin now." : "Only the host can spin now."),
+  dropWinners: (v) => (v ? "Each winner comes off the wheel from now on." : "Winners stay on the wheel from now on."),
+  drop: (v) => ({ half: "An item is dropped now when more than half vote against it.", all: "An item is dropped now when everyone else votes against it.", never: "Votes never drop an item now." })[v],
+  ownVotes: (v) => (v ? "Everyone can vote on their own items now." : "Nobody can vote on their own items now."),
+  mode: (v) => (v === "hand" ? "The host sets the odds now." : "The votes set the odds now."),
+};
 
 // Every message the page can send. Each one checks who is asking and whether the stage allows it.
 const OPS = {
@@ -498,7 +586,7 @@ const OPS = {
     e.text = text;
     if (!sameText(was, text) && Object.keys(e.votes).some(p => p !== pid)) this.tell(say`${was} is now called ${text}.`);      // people voted for the old name
     if (m.link) e.link = cleanLink(m.link); else delete e.link;
-    if ("about" in m) { e.about = clean(m.about, LIMITS.about); if (!e.about) delete e.about; }
+    if ("about" in m) { e.about = cleanText(m.about, LIMITS.about); if (!e.about) delete e.about; }
     if (m.img === null) delete e.img;
     else if (fresh) e.img = m.img;
   },
@@ -513,13 +601,12 @@ const OPS = {
     need(this.isHost(pid) || (e.by === pid && this.s.stage === "add"), "Only the host can sit it out now.");
     if (m.off && this.s.stage !== "add") need(this.inPlay().filter(x => x !== e).length > 1, "The wheel needs at least two items.");
     this.unready(pid);
-    e.off = !!m.off; delete e.byVotes;
-    if (!e.off && this.allOut(e)) e.keep = true;      // brought back in spite of the votes
-    if (e.off) this.offRunoff(e.id);
+    if (!m.off && e.byVotes) e.keep = true;      // brought back in spite of the votes
+    e.off = !!m.off; delete e.byVotes; delete e.offBy;
+    if (e.off) { e.offBy = pid; this.offRunoff(e.id); } else { delete e.won; this.answered("item", e.id); }
+    if (this.s.stage === "spin") this.log(e.off ? say`${e.text} sits this one out.` : say`${e.text} is back on the wheel.`);
     this.cut();
   },
-  // "Everyone's against it. Drop it?" No: it stays on the wheel, and isn't asked about again this round.
-  keep(m, pid) { hostOnly(this, pid); this.entry(m.id).keep = true; },
 
   vote(m, pid) {
     const e = this.entry(m.id);
@@ -532,14 +619,10 @@ const OPS = {
   mix(m, pid) {
     const s = this.s;
     need(s.mix?.who === pid, "That's settled already.");
-    s.mix = null;
     if (m.keep) {
-      s.set.ownVotes = true; this.single(pid);
+      s.mix = null; s.set.ownVotes = true; this.single(pid);
       this.tell("Everyone can vote on their own items now, one vote for each.");
-    } else {
-      for (const e of s.entries) if (e.by === pid) delete e.votes[pid];
-      this.tell(say`${s.people[pid].name} took their votes off their own items.`);
-    }
+    } else this.takeOwn(pid);
     this.cut();
   },
   ready(m, pid) { if (m.on) this.s.people[pid].ready = true; else { this.unready(pid); this.s.people[pid].ready = false; } },
@@ -550,17 +633,23 @@ const OPS = {
     const s = this.s;
     hostOnly(this, pid);
     need(["add", "spin"].includes(m.to), "Unknown step.");
-    if (m.to === "spin") need(this.inPlay().length > 1, "Add at least two items first.");
+    if (m.to === "spin") {
+      need(this.inPlay().length > 1, "Add at least two items first.");
+      need(s.mix?.who !== pid, "First choose what happens to your votes on your own items.");
+    }
     if (m.to !== s.stage) this.goTo(m.to);
   },
   set(m, pid) {
-    const s = this.s, v = m.value;
+    const s = this.s, v = m.value, was = m.key === "title" ? s.title : s.set[m.key];
     hostOnly(this, pid);
     if (m.key === "title") s.title = clean(v, LIMITS.title) || s.title;
     else if (m.key === "strength") { need(Object.hasOwn(STRENGTH, v), "Unknown setting."); s.set.strength = v; }
     else if (m.key === "spinBy") { need(["any", "host"].includes(v), "Unknown setting."); s.set.spinBy = v; }
     else if (m.key === "dropWinners") s.set.dropWinners = !!v;
-    else if (m.key === "dropOuts") { s.set.dropOuts = !!v; this.dropOuts(); }
+    else if (m.key === "drop") {
+      need(DROPS.includes(v), "Unknown setting."); s.set.drop = v;
+      if (v !== was) for (const e of s.entries) if (e.byVotes) { e.off = false; delete e.byVotes; }      // judged again, by the new rule
+    }
     else if (m.key === "ownVotes") {
       s.set.ownVotes = !!v;
       if (!v && !this.alone()) { for (const e of s.entries) delete e.votes[e.by]; s.mix = null; }
@@ -568,7 +657,11 @@ const OPS = {
       need(["votes", "hand"].includes(v), "Unknown setting.");
       s.set.mode = v;
     } else return;
-    if (m.key !== "title" && m.key !== "spinBy" && m.key !== "dropWinners" && m.key !== "dropOuts") this.cut();
+    const is = m.key === "title" ? s.title : s.set[m.key];
+    if (is !== was) this.log(CHANGED[m.key](is));
+    if (["strength", "ownVotes", "mode", "drop"].includes(m.key)) this.cut();
+    if (m.key === "mode" && is !== was && s.stage === "spin") { this.markSplits(); this.cut(); }
+    if (["drop", "mode"].includes(m.key) && is !== was) this.dropOuts();
   },
   weight(m, pid) {
     hostOnly(this, pid);
@@ -591,6 +684,9 @@ const OPS = {
     this.lastSpin = { id: spin.id, at, slices: s.slices };
     s.spins = [...s.spins, spin].slice(-LIMITS.spins);
     s.final = { e: id, text: e.text, spin: spin.id };         // every spin has a winner
+    this.answered("spin");
+    // The page keeps this line back until its wheel stands still.
+    this.tell(s.runoff ? say`Runoff spin ${spin.n}, by ${spin.by}: ${e.text} won.` : say`Spin ${spin.n}, by ${spin.by}: ${e.text} won.`, { spin: spin.id, q: 1 });
     if (s.set.dropWinners && !s.runoff) { e.won = true; this.cut(); }
   },
   // A temporary wheel made of past results and items everyone wants, all with the same odds. The full wheel waits underneath.
@@ -600,11 +696,12 @@ const OPS = {
     need(s.stage === "spin", "The wheel isn't ready yet.");
     need(!s.spins.length || Date.now() - s.spins.at(-1).ts > SPIN_MS, "It's still spinning.");
     if (m.ids) {
-      const ids = [...new Set(Array.isArray(m.ids) ? m.ids : [])].filter(id => s.entries.some(e => e.id === id && !e.off && (s.spins.some(x => x.e === id) || this.allIn(e))));
+      const able = this.runnable(), ids = [...new Set(Array.isArray(m.ids) ? m.ids : [])].filter(id => able.some(e => e.id === id)), on = this.onWheel();
       need(ids.length > 1, "A runoff needs at least two items.");
-      s.runoff = ids;
+      need(on.length !== ids.length || !on.every(x => ids.includes(x.id)) || (on.length > 2 && on.some(x => Math.abs(x.w - on[0].w) > 1e-9)), "That runoff would be the same wheel as this one.");
+      s.runoff = ids; this.answered("runoff");
       this.tell(say`Runoff between ${ids.length} items, all with equal odds.`);
-    } else s.runoff = null;
+    } else { if (s.runoff) this.log("Back to the full wheel."); s.runoff = null; }
     s.final = null;
     this.cut();
   },
@@ -615,14 +712,37 @@ const OPS = {
     need(it, "That result is gone.");
     need(Date.now() - s.spins.at(-1).ts > SPIN_MS, "It's still spinning.");
     s.spins = s.spins.filter(x => x !== it);
+    this.log(say`Spin ${it.n ?? ""} was taken out of the results.`);
     if (s.final && (s.final.spin ? s.final.spin === it.id : s.final.e === it.e)) s.final = null;
     const e = s.entries.find(x => x.id === it.e);
     if (e?.won && !s.spins.some(x => x.e === e.id)) { delete e.won; this.cut(); }
   },
   back(m, pid) {
     hostOnly(this, pid);
-    for (const e of this.s.entries) delete e.won;
+    for (const e of this.s.entries) { if (e.won) this.answered("item", e.id); delete e.won; }
+    this.log("The winners are back on the wheel.");
     this.cut();
+  },
+  // Everyone but the host can ask for the next step: a second press takes it back. Several people can ask for the same thing.
+  ask(m, pid) {
+    const s = this.s;
+    need(s.stage === "spin", "The wheel isn't ready yet.");
+    need(!this.isHost(pid), "You're the host, so you can just do it.");
+    need(Object.hasOwn(ASKS, m.what ?? ""), "Unknown step.");
+    const e = m.what === "item" ? this.entry(m.id) : null, same = s.wants.find(w => w.what === m.what && w.id === e?.id);
+    if (same?.by.includes(pid)) { same.by = same.by.filter(p => p !== pid); s.wants = s.wants.filter(w => w.by.length); return; }
+    if (e) need(e.off || e.won, "That's on the wheel already.");
+    if (m.what === "runoff") need(!s.runoff && this.runs() === "yes", "A runoff wouldn't change the wheel right now.");
+    need(!this.tooFast("ask" + pid, 6), "Slow down a little.");
+    if (same) same.by.push(pid); else s.wants.push({ what: m.what, ...(e ? { id: e.id } : {}), by: [pid] });
+    this.tell(ASKS[m.what][0](s.people[pid].name, e?.text));
+  },
+  later(m, pid) {
+    const s = this.s, w = s.wants.find(x => x.what === m.what && x.id === (m.id || undefined));
+    hostOnly(this, pid);
+    need(w, "That request is gone.");
+    s.wants = s.wants.filter(x => x !== w);
+    this.tell(ASKS[w.what][1](s.people[pid].name, s.entries.find(e => e.id === w.id)?.text));
   },
 
   say(m, pid) {
@@ -632,29 +752,10 @@ const OPS = {
     this.post({ by: pid, name: this.s.people[pid].name, text });
   },
   name(m, pid) { this.s.people[pid].name = clean(m.name, LIMITS.name) || this.s.people[pid].name; },
-  // "I was already here": someone whose browser forgot them asks for their old place.
-  claimSeat(m, pid) {
-    const s = this.s;
-    if (!m.id) { s.claims = s.claims.filter(c => c.from !== pid); return; }
-    need(s.people[m.id] && m.id !== pid, "They've left.");
-    need(!this.online().has(m.id), "That person is here right now.");
-    s.claims = [...s.claims.filter(c => c.from !== pid), { from: pid, to: m.id }];
-    if (this.online().has(s.host)) this.noteTo(s.host, say`${s.people[pid].name} says they were here before.`);
-    return "Asked. You'll be moved back as soon as someone confirms.";
-  },
-  answerSeat(m, pid) {
-    const s = this.s, c = s.claims.find(x => x.from === m.from);
-    need(c, "That request is gone.");
-    need(this.mayAnswer(c, pid), "The host decides that.");
-    s.claims = s.claims.filter(x => x !== c);
-    if (!m.ok) return void this.noteTo(c.from, "They said that place isn't yours.");
-    need(!this.online().has(c.to), "That person is back already.");
-    this.moveInto(c.from, c.to, s.people[c.from].uid);
-  },
   host(m, pid) {
     hostOnly(this, pid);
     need(this.s.people[m.id], "They've left.");
-    this.s.host = m.id;
+    this.s.host = m.id; this.s.wants = [];
     this.s.hostGone = this.online().has(m.id) ? 0 : Date.now();
     this.tell(say`${this.s.people[m.id].name} is hosting now.`);
   },
@@ -662,13 +763,14 @@ const OPS = {
     const s = this.s;
     need(!this.online().has(s.host), "The host is still here.");
     need(Date.now() - s.hostGone > HOST_GONE_MS, "Give the host half a minute to come back first.");
-    s.host = pid; s.hostGone = 0;
+    s.host = pid; s.hostGone = 0; s.wants = [];
     this.tell(say`${s.people[pid].name} is hosting now.`);
   },
   kick(m, pid) {
     hostOnly(this, pid);
     need(m.id !== pid && this.s.people[m.id], "You can't remove that person.");
     this.s.banned.push(this.s.people[m.id].uid);
+    this.tell(say`${this.s.people[m.id].name} was removed from the wheel.`);
     for (const e of this.s.entries) delete e.votes[m.id];
     this.cut();
     this.drop(m.id);
